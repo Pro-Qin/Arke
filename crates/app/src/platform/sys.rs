@@ -68,15 +68,17 @@ pub(crate) use super::windows::{system_display_locale, text_locale, ui_locale, u
 pub(crate) use super::port::sys::keyboard_cues_always;
 #[cfg(not(windows))]
 pub(crate) use super::port::sys::{
-    double_click_time, mouse_hover_time, pointer_is_touch_or_pen, refresh_ui_settings,
-    set_dark_frame, supports_mica, sync_ui_settings, system_accent,
+    Backdrop, double_click_time, mouse_hover_time, pointer_is_touch_or_pen, refresh_ui_settings,
+    set_backdrop, set_dark_frame, set_window_corner, supports_mica, sync_ui_settings,
+    system_accent,
 };
 #[cfg(windows)]
 pub(crate) use super::windows::menu::keyboard_cues_always;
 #[cfg(windows)]
 pub(crate) use super::windows::{
-    double_click_time, mouse_hover_time, pointer_is_touch_or_pen, refresh_ui_settings,
-    set_dark_frame, supports_mica, sync_ui_settings, system_accent,
+    Backdrop, double_click_time, mouse_hover_time, pointer_is_touch_or_pen, refresh_ui_settings,
+    set_backdrop, set_dark_frame, set_window_corner, supports_mica, sync_ui_settings,
+    system_accent,
 };
 
 // Arke's own windows

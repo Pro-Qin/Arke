@@ -38,12 +38,13 @@ use windows::core::{GUID, Interface, PCWSTR};
 // The Windows code that needs nothing of the app lives in the arke-platform crate; the rest of
 // the app reaches it through here.
 pub(crate) use arke_platform::windows::{
-    animations_enabled, background_work_ok, connection_metered, dos_device, double_click_time,
-    file_in_use, fixed_drive_roots, is_network_path, listed_drives, lower_io_priority,
-    mouse_hover_time, network_drive_roots, os_str_to_wide, os_string_from_wide, raw_command_line,
-    read_reg_dword, read_reg_string, reg_subkeys, run_elevated, set_dark_frame, shutting_down,
-    supports_mica, system_accent, system_display_locale, text_locale, ui_locale, user_locale_name,
-    webdav_transport, windows_front_to_back, windows_version,
+    Backdrop, animations_enabled, background_work_ok, connection_metered, dos_device,
+    double_click_time, file_in_use, fixed_drive_roots, is_network_path, listed_drives,
+    lower_io_priority, mouse_hover_time, network_drive_roots, os_str_to_wide, os_string_from_wide,
+    raw_command_line, read_reg_dword, read_reg_string, reg_subkeys, run_elevated, set_backdrop,
+    set_dark_frame, set_window_corner, shutting_down, supports_mica, system_accent,
+    system_display_locale, text_locale, ui_locale, user_locale_name, webdav_transport,
+    windows_front_to_back, windows_version,
 };
 pub(crate) use arke_platform::windows::{
     app_id, cloud, devnotify, dragimage, e_hook, eject, elevation, external_pipe, fast_copy,

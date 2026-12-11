@@ -12,7 +12,7 @@ use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::explorer::{IconSize, ViewMode};
 use crate::keynav::KeyStop as _;
-use crate::settings::{FolderOrder, Settings, SortBy};
+use crate::settings::{FolderOrder, Settings, SortBy, SortScope};
 use crate::theme;
 
 /// What a folder can open in, as the default view offers it: the view, and for icons their size
@@ -209,6 +209,29 @@ pub(super) fn folder_views(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Any
             }))
             .into_any_element(),
     )
+}
+
+/// Whether a layout change is kept for every folder or for the one on screen (the line under
+/// "Remember view for each folder").
+pub(super) fn sort_scope(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    sub_row(
+        t!("settings.sort_scope"),
+        choice(
+            "sort-scope",
+            &sort_scope_options(),
+            p.s.sort_scope,
+            |st, v| st.sort_scope = v,
+            p.ui,
+        ),
+    )
+}
+
+/// The two scopes, in order.
+pub(super) fn sort_scope_options() -> [(SortScope, Cow<'static, str>); 2] {
+    [
+        (SortScope::AllFolders, t!("sort_scope.all_folders")),
+        (SortScope::ThisFolder, t!("sort_scope.this_folder")),
+    ]
 }
 
 pub(super) fn columns(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {

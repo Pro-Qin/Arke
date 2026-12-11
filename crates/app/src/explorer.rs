@@ -1490,8 +1490,20 @@ impl Explorer {
         self.display.show_extensions = settings.show_extensions;
         self.display.show_checkboxes = settings.show_checkboxes;
         self.display.status_chip = settings.status_chip;
-        if self.display.group_rows != settings.group_rows {
-            self.display.group_rows = settings.group_rows;
+        // Grouping: the settings' own, or the open folder's where it was set for this folder
+        // alone (`folder_views.rs`).
+        let group_rows = if settings.sort_scope == crate::settings::SortScope::ThisFolder {
+            match self.current_path().map(Path::to_path_buf) {
+                Some(path) => crate::folder_views::FolderViewStore::global(cx)
+                    .update(cx, |s, _| s.group_of(&path))
+                    .unwrap_or(settings.group_rows),
+                None => settings.group_rows,
+            }
+        } else {
+            settings.group_rows
+        };
+        if self.display.group_rows != group_rows {
+            self.display.group_rows = group_rows;
             self.ensure_sorted(cx);
         }
         self.display.show_thumbnails = settings.show_thumbnails;

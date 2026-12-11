@@ -11,6 +11,40 @@ use crate::theme;
 /// tinted fill under the line, both from [`theme::place_tint`]. A plain folder is the amber
 /// folder; any other icon is a plain line in `color`. For the sidebar, Home and Ctrl+T; menus and
 /// settings keep one-color line icons.
+/// What a drive was given of its own in Settings ([`crate::settings::DriveLook`]).
+pub(crate) struct DrivePaint {
+    /// The color its icon is drawn in, when it has one of its own.
+    pub(crate) tint: Option<Hsla>,
+    /// An icon file to draw instead of the built-in glyph.
+    pub(crate) icon: Option<std::path::PathBuf>,
+}
+
+/// [`tinted`] for a place on a drive: what that drive was given wins over the icon it would be
+/// drawn with.
+pub(crate) fn tinted_in(
+    icon: Icon,
+    size: Pixels,
+    color: impl Into<Hsla>,
+    drive: Option<DrivePaint>,
+) -> AnyElement {
+    let color = color.into();
+    match drive {
+        Some(DrivePaint {
+            tint,
+            icon: Some(file),
+        }) => svg()
+            .path(format!("drive/{}", file.to_string_lossy()))
+            .flex_none()
+            .size(size)
+            .text_color(tint.unwrap_or(color))
+            .into_any_element(),
+        Some(DrivePaint {
+            tint: Some(tint), ..
+        }) => tinted(icon, size, tint),
+        _ => tinted(icon, size, color),
+    }
+}
+
 pub(crate) fn tinted(icon: Icon, size: Pixels, color: impl Into<Hsla>) -> AnyElement {
     if icon == Icon::Folder {
         return crate::explorer::kind_icon(FileKind::Folder, size);

@@ -287,6 +287,10 @@ impl AssetSource for Assets {
         if path.starts_with("ring/") {
             return Ok(ring_svg(path).map(|svg| Cow::Owned(svg.into_bytes())));
         }
+        // A drive's own icon: a file the user picked, read as it is drawn (`drive_looks`).
+        if let Some(file) = path.strip_prefix("drive/") {
+            return Ok(std::fs::read(file).ok().map(Cow::Owned));
+        }
         let name = path
             .strip_prefix("icons/")
             .and_then(|p| p.strip_suffix(".svg"));

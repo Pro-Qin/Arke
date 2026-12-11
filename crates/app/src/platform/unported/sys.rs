@@ -193,6 +193,22 @@ pub(crate) fn sync_ui_settings(cx: &mut gpui::App) {
 /// Gives a window a dark or light frame: the frame is the system's here, left as it is.
 pub(crate) fn set_dark_frame(_window: WindowRef, _dark: bool) {}
 
+/// The window's backdrop material, as [`set_backdrop`] takes it (Windows' names, kept here so
+/// the rest of the app reads the same on every platform).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Backdrop {
+    Solid,
+    Mica { alt: bool },
+    Acrylic,
+    Blur,
+}
+
+/// Sets the window's material: the system draws no material behind windows here.
+pub(crate) fn set_backdrop(_window: WindowRef, _backdrop: Backdrop, _alpha: u8) {}
+
+/// Rounds the window's corners: the system draws them here.
+pub(crate) fn set_window_corner(_window: WindowRef, _radius: Option<u8>, _scale: f32) {}
+
 /// Whether the system draws Mica behind windows: not here.
 pub(crate) fn supports_mica() -> bool {
     false

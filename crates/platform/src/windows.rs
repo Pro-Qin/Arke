@@ -303,6 +303,220 @@ pub fn set_dark_frame(window: WindowRef, dark: bool) {
     }
 }
 
+/// The window's backdrop material, as [`set_backdrop`] takes it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Backdrop {
+    /// No material: the window draws its own colors.
+    Solid,
+    /// Mica (`DWMSBT_MAINWINDOW`), or Mica Alt (`DWMSBT_TABBEDWINDOW`).
+    Mica {
+        /// Mica Alt: the same material, tinted more by what is behind the window.
+        alt: bool,
+    },
+    /// Acrylic (`DWMSBT_TRANSIENTWINDOW`).
+    Acrylic,
+    /// A plain blur behind the window: the one material Windows 10 has.
+    Blur,
+}
+
+/// `DWMWA_SYSTEMBACKDROP_TYPE` and the `DWMSBT_*` values it takes (Windows 11 22H2+).
+const DWMWA_SYSTEMBACKDROP_TYPE: i32 = 38;
+const DWMSBT_NONE: u32 = 1;
+const DWMSBT_MAINWINDOW: u32 = 2;
+const DWMSBT_TRANSIENTWINDOW: u32 = 3;
+const DWMSBT_TABBEDWINDOW: u32 = 4;
+/// `DWMWA_WINDOW_CORNER_PREFERENCE` and `DWMWCP_*` (Windows 11 22000+).
+const DWMWA_WINDOW_CORNER_PREFERENCE: i32 = 33;
+const DWMWCP_DONOTROUND: u32 = 1;
+const DWMWCP_ROUND: u32 = 2;
+/// `SetWindowCompositionAttribute`'s attribute index and `ACCENT_*` states.
+const WCA_ACCENT_POLICY: u32 = 0x13;
+const ACCENT_DISABLED: u32 = 0;
+const ACCENT_ENABLE_BLURBEHIND: u32 = 3;
+const ACCENT_ENABLE_ACRYLICBLURBEHIND: u32 = 4;
+
+/// The first Windows 11 build with `DWMWA_SYSTEMBACKDROP_TYPE`.
+const BUILD_BACKDROP: u32 = 22621;
+/// The first Windows 11 build at all (its rounded corners and blur); below it, Windows 10.
+const BUILD_WINDOWS_11: u32 = 22000;
+
+#[repr(C)]
+struct WindowCompositionAttributeData {
+    attrib: u32,
+    data: *mut core::ffi::c_void,
+    size: usize,
+}
+
+#[repr(C)]
+struct AccentPolicy {
+    state: u32,
+    flags: u32,
+    gradient_color: u32,
+    animation_id: u32,
+}
+
+/// Sets the window's material. Mica and Acrylic need `DWMWA_SYSTEMBACKDROP_TYPE` (Windows 11
+/// 22H2 and later); everywhere else, and for [`Backdrop::Blur`], the undocumented
+/// `SetWindowCompositionAttribute` draws it, with `alpha` (0..=255) as how much of the frame
+/// color lies over what is behind. Per window only: call it again after the material changes.
+pub fn set_backdrop(window: WindowRef, backdrop: Backdrop, alpha: u8) {
+    let build = windows_version().map_or(0, |(_, _, build)| build);
+    let hwnd = window.raw();
+    // Whatever happens next, drop the previous composition state first: leaving an acrylic
+    // blur under a DWM material tints it twice.
+    compose(hwnd, None, ACCENT_DISABLED);
+    match backdrop {
+        Backdrop::Solid => dwm_backdrop(hwnd, DWMSBT_NONE),
+        Backdrop::Mica { alt } if build >= BUILD_BACKDROP => dwm_backdrop(
+            hwnd,
+            if alt {
+                DWMSBT_TABBEDWINDOW
+            } else {
+                DWMSBT_MAINWINDOW
+            },
+        ),
+        Backdrop::Acrylic if build >= BUILD_BACKDROP => {
+            dwm_backdrop(hwnd, DWMSBT_TRANSIENTWINDOW);
+        }
+        // Windows 10, and Windows 11 before 22H2: the blur is all there is.
+        Backdrop::Mica { .. } | Backdrop::Acrylic | Backdrop::Blur => blur(hwnd, build, alpha),
+    }
+}
+
+/// The blur behind the window: acrylic on Windows 10 1809+ (it takes a color and an alpha),
+/// plain blur-behind on anything older.
+fn blur(hwnd: isize, build: u32, alpha: u8) {
+    // 0 hides the material altogether, so 1 is the thinnest that still shows.
+    let alpha = alpha.max(1);
+    let color = (0, 0, 0, alpha);
+    let state = if build >= 17763 {
+        ACCENT_ENABLE_ACRYLICBLURBEHIND
+    } else {
+        ACCENT_ENABLE_BLURBEHIND
+    };
+    compose(hwnd, Some(color), state);
+}
+
+fn dwm_backdrop(hwnd: isize, value: u32) {
+    dwm_attribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, value);
+}
+
+fn dwm_attribute(hwnd: isize, attribute: i32, value: u32) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Dwm::{DWMWINDOWATTRIBUTE, DwmSetWindowAttribute};
+    // SAFETY: hwnd is Arke's own live window; value is valid and correctly sized for the call.
+    let set = unsafe {
+        DwmSetWindowAttribute(
+            HWND(hwnd as *mut _),
+            DWMWINDOWATTRIBUTE(attribute),
+            (&raw const value).cast(),
+            u32::try_from(size_of::<u32>()).unwrap_or(4),
+        )
+    };
+    if let Err(err) = set {
+        // Constants, not text: the call fails on Windows versions that predate it.
+        log::debug!("could not set window attribute {attribute} to {value}: {err}");
+    }
+}
+
+/// `SetWindowCompositionAttribute`, reached through `GetProcAddress`: Windows has never
+/// documented the attribute, so it is not in any import library.
+fn compose(hwnd: isize, color: Option<(u8, u8, u8, u8)>, state: u32) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::System::LibraryLoader::{GetModuleHandleA, GetProcAddress};
+    use windows::core::PCSTR;
+    type SetWindowCompositionAttribute =
+        unsafe extern "system" fn(HWND, *mut WindowCompositionAttributeData) -> windows::core::BOOL;
+    // SAFETY: the module name is a valid NUL-terminated string, and user32 is loaded already.
+    let user32 = unsafe { GetModuleHandleA(PCSTR::from_raw(c"user32.dll".as_ptr().cast())) };
+    let Ok(user32) = user32 else {
+        return;
+    };
+    // SAFETY: user32 is live; a missing export comes back as the null pointer.
+    let raw = unsafe {
+        GetProcAddress(
+            user32,
+            PCSTR::from_raw(c"SetWindowCompositionAttribute".as_ptr().cast()),
+        )
+    };
+    let Some(raw) = raw else {
+        return;
+    };
+    // SAFETY: the export is that function, as Windows defines it.
+    let set: SetWindowCompositionAttribute = unsafe { core::mem::transmute(raw) };
+    let (red, green, blue, alpha) = color.unwrap_or((0, 0, 0, 0));
+    let mut policy = AccentPolicy {
+        state,
+        flags: if state == ACCENT_ENABLE_ACRYLICBLURBEHIND {
+            0
+        } else {
+            2
+        },
+        // 0xAABBGGRR, as Windows stores a color.
+        gradient_color: u32::from(red)
+            | (u32::from(green) << 8)
+            | (u32::from(blue) << 16)
+            | (u32::from(alpha) << 24),
+        animation_id: 0,
+    };
+    let mut data = WindowCompositionAttributeData {
+        attrib: WCA_ACCENT_POLICY,
+        data: (&raw mut policy).cast(),
+        size: size_of::<AccentPolicy>(),
+    };
+    // SAFETY: hwnd is Arke's own live window; data points at a policy of the size it says.
+    let _ = unsafe { set(HWND(hwnd as *mut _), &raw mut data) };
+}
+
+/// Rounds the window's four corners. `radius` is `None` for square corners. Windows 11 draws
+/// them through DWM (`DWMWCP_ROUND`: its own 8 px, not the radius asked for); Windows 10 has no
+/// such preference, so the window is clipped to a rounded region instead, at `scale`.
+pub fn set_window_corner(window: WindowRef, radius: Option<u8>, scale: f32) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, SetWindowRgn};
+    use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
+    let hwnd = window.raw();
+    let build = windows_version().map_or(0, |(_, _, build)| build);
+    if build >= BUILD_WINDOWS_11 {
+        let preference = if radius.is_some() {
+            DWMWCP_ROUND
+        } else {
+            DWMWCP_DONOTROUND
+        };
+        dwm_attribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, preference);
+        return;
+    }
+    let Some(radius) = radius else {
+        // SAFETY: a null region restores the whole window; hwnd is Arke's own.
+        let _ = unsafe { SetWindowRgn(HWND(hwnd as *mut _), None, true) };
+        return;
+    };
+    let mut client = windows::Win32::Foundation::RECT::default();
+    // SAFETY: client is a valid out param for the window's own rectangle.
+    if unsafe { GetClientRect(HWND(hwnd as *mut _), &raw mut client) }.is_err() {
+        return;
+    }
+    let round = (f32::from(radius) * scale).round().max(1.) as i32;
+    // Even corners round evenly: an odd diameter would leave a pixel step on one side.
+    let diameter = round * 2;
+    // SAFETY: the ellipses are inside the region's width and height (a zero-size one fails and
+    // is skipped); the region is handed to the window, which owns it afterwards.
+    let region = unsafe {
+        CreateRoundRectRgn(
+            0,
+            0,
+            client.right + 1,
+            client.bottom + 1,
+            diameter,
+            diameter,
+        )
+    };
+    if region.is_invalid() {
+        return;
+    }
+    // SAFETY: region is a live GDI region; the window takes ownership of it.
+    let _ = unsafe { SetWindowRgn(HWND(hwnd as *mut _), Some(region), true) };
+}
 /// Windows version (major, minor, build). RtlGetVersion ignores the compatibility manifest.
 pub fn windows_version() -> Option<(u32, u32, u32)> {
     use windows::Wdk::System::SystemServices::RtlGetVersion;

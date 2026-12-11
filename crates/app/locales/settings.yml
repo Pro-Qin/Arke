@@ -279,6 +279,195 @@ settings.backdrop_desc:
   ru: "Боковая и верхняя панели"
   fr: "Barre latérale et barre supérieure"
   ko: "사이드바와 위쪽 표시줄"
+settings.material_opacity:
+  en: "Material opacity"
+  zh-CN: "材质透明度"
+  zh-TW: "材質透明度"
+
+settings.material_opacity_desc:
+  en: "How much of the window material shows through the frame and the file list."
+  zh-CN: "窗口材质透过边框与文件列表的程度。"
+  zh-TW: "視窗材質透過邊框與檔案清單的程度。"
+
+settings.corner:
+  en: "Window corners"
+  zh-CN: "窗口圆角"
+  zh-TW: "視窗圓角"
+
+settings.corner_desc:
+  en: "Rounded or square. Windows 11 draws them; Windows 10 clips the window to a rounded shape."
+  zh-CN: "圆角或直角。Windows 11 由系统绘制；Windows 10 通过裁剪窗口实现。"
+  zh-TW: "圓角或直角。Windows 11 由系統繪製；Windows 10 透過裁剪視窗實現。"
+
+settings.icon_tint:
+  en: "Icon color"
+  zh-CN: "图标色调"
+  zh-TW: "圖示色調"
+
+settings.icon_tint_desc:
+  en: "One color for every icon, or each kind's own."
+  zh-CN: "所有图标统一颜色，或保留每类图标自己的颜色。"
+  zh-TW: "所有圖示統一顏色，或保留每類圖示自己的顏色。"
+
+settings.motion_speed:
+  en: "Animation speed"
+  zh-CN: "动画速度"
+  zh-TW: "動畫速度"
+
+settings.motion_speed_desc:
+  en: "How long animations take, in percent of the built-in timing."
+  zh-CN: "动画时长相对内置时长的百分比。"
+  zh-TW: "動畫時長相對內建時長的百分比。"
+
+settings.motion_curve:
+  en: "Animation curve"
+  zh-CN: "动画曲线"
+  zh-TW: "動畫曲線"
+
+settings.motion_curve_desc:
+  en: "The easing entrances use: ease-out lands softly, linear keeps a steady pace, the spring overshoots a little."
+  zh-CN: "进入动画的缓动：缓出柔和收尾，线性匀速，弹簧会轻微过冲。"
+  zh-TW: "進入動畫的緩動：緩出柔和收尾，線性等速，彈簧會輕微過衝。"
+
+material.blur:
+  en: "Blur (Windows 10)"
+  zh-CN: "模糊（Windows 10）"
+  zh-TW: "模糊（Windows 10）"
+
+corner.system:
+  en: "System default"
+  zh-CN: "系统默认"
+  zh-TW: "系統預設"
+
+corner.square:
+  en: "Square"
+  zh-CN: "直角"
+  zh-TW: "直角"
+
+corner.rounded_4:
+  en: "4 px"
+  zh-CN: "4 像素"
+  zh-TW: "4 像素"
+
+corner.rounded_8:
+  en: "8 px"
+  zh-CN: "8 像素"
+  zh-TW: "8 像素"
+
+corner.rounded_12:
+  en: "12 px"
+  zh-CN: "12 像素"
+  zh-TW: "12 像素"
+
+corner.rounded_16:
+  en: "16 px"
+  zh-CN: "16 像素"
+  zh-TW: "16 像素"
+
+corner.rounded:
+  en: "%{px} px"
+  zh-CN: "%{px} 像素"
+  zh-TW: "%{px} 像素"
+
+icon_tint.category:
+  en: "Each kind's own"
+  zh-CN: "按文件类型分类着色"
+  zh-TW: "按檔案類型分類著色"
+
+icon_tint.accent:
+  en: "Accent color"
+  zh-CN: "强调色"
+  zh-TW: "強調色"
+
+icon_tint.tint:
+  en: "Frame tint"
+  zh-CN: "边框色调"
+  zh-TW: "邊框色調"
+
+icon_tint.paper:
+  en: "Paper color"
+  zh-CN: "纸面色"
+  zh-TW: "紙面色"
+
+curve.ease_out:
+  en: "Ease out"
+  zh-CN: "缓出"
+  zh-TW: "緩出"
+
+curve.ease_out_soft:
+  en: "Ease out (soft)"
+  zh-CN: "缓出（柔和）"
+  zh-TW: "緩出（柔和）"
+
+curve.linear:
+  en: "Linear"
+  zh-CN: "线性"
+  zh-TW: "線性"
+
+curve.spring:
+  en: "Spring"
+  zh-CN: "弹簧"
+  zh-TW: "彈簧"
+
+curve.custom:
+  en: "Custom"
+  zh-CN: "自定义"
+  zh-TW: "自訂"
+settings.drive_colors:
+  en: "Drive icon colors"
+  zh-CN: "驱动器图标颜色"
+  zh-TW: "磁碟機圖示顏色"
+
+settings.drive_colors_desc:
+  en: "Each drive its own color; one left alone follows the icons above."
+  zh-CN: "每个驱动器单独配色；未设置的跟随上面的图标色调。"
+  zh-TW: "每個磁碟機單獨配色；未設定的跟隨上方的圖示色調。"
+
+settings.drive_icon:
+  en: "Icon…"
+  zh-CN: "图标…"
+  zh-TW: "圖示…"
+
+settings.drive_icon_none:
+  en: "Use the built-in icon"
+  zh-CN: "用回内置图标"
+  zh-TW: "用回內建圖示"
+
+settings.drive_icon_pick_title:
+  en: "Pick an icon for this drive"
+  zh-CN: "为该驱动器选择图标"
+  zh-TW: "為該磁碟機選擇圖示"
+
+settings.filter_svg:
+  en: "Icons"
+  zh-CN: "图标文件"
+  zh-TW: "圖示檔案"
+
+settings.drive_colors_none:
+  en: "No drives with a letter are listed yet."
+  zh-CN: "暂无带盘符的驱动器。"
+  zh-TW: "尚無帶磁碟機代號的磁碟機。"
+
+settings.sort_scope:
+  en: "Keep layout changes for"
+  zh-CN: "布局设置生效范围"
+  zh-TW: "版面設定生效範圍"
+
+settings.sort_scope_desc:
+  en: "Grouping and the sort order: every folder, or only the one on screen."
+  zh-CN: "分组与排序：对所有文件夹生效，或仅对当前文件夹生效。"
+  zh-TW: "分組與排序：對所有資料夾生效，或僅對目前資料夾生效。"
+
+sort_scope.all_folders:
+  en: "Every folder"
+  zh-CN: "所有文件夹"
+  zh-TW: "所有資料夾"
+
+sort_scope.this_folder:
+  en: "This folder only"
+  zh-CN: "仅此文件夹"
+  zh-TW: "僅此資料夾"
+
 settings.material:
   en: "Background material"
   zh-TW: "背景材質"

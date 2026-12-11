@@ -319,7 +319,12 @@ impl Explorer {
         let toggles: Vec<AnyElement> = choices
             .iter()
             .filter_map(|&choice| match choice {
-                Choice::Switch(switch) => Some(toggle_row(switch, &settings, mark(choice))),
+                Choice::Switch(switch) => {
+                    let this = cx.entity();
+                    Some(toggle_row(switch, &settings, mark(choice), move |cx| {
+                        this.update(cx, |this, cx| this.flip_switch(switch, cx));
+                    }))
+                }
                 _ => None,
             })
             .collect();
@@ -550,7 +555,12 @@ fn density_block(density: Density, marks: [Mark; 3]) -> AnyElement {
 
 /// A switch row: label (and a one-line description), an optional shortcut, the switch.
 /// `(claim, ring)`: the keyboard is on the switch.
-fn toggle_row(switch: ViewSwitch, settings: &Settings, (claim, ring): Mark) -> AnyElement {
+fn toggle_row(
+    switch: ViewSwitch,
+    settings: &Settings,
+    (claim, ring): Mark,
+    flip: impl Fn(&mut App) + 'static,
+) -> AnyElement {
     let (id, label, desc, shortcut) = match switch {
         ViewSwitch::GroupRows => ("vo-group-rows", t!("settings.group_rows"), None, None),
         ViewSwitch::DetailsTree => (
@@ -608,12 +618,11 @@ fn toggle_row(switch: ViewSwitch, settings: &Settings, (claim, ring): Mark) -> A
                 })),
         )
         .children(shortcut.map(crate::components::Keycap::new))
-        .child(div().flex_none().child(crate::workspace::flyout_switch(
-            id,
-            on,
-            move |s| switch.flip(s),
-            claim,
-        )))
+        .child(
+            div()
+                .flex_none()
+                .child(crate::workspace::flyout_switch_here(id, on, flip, claim)),
+        )
         .when(a11y, |d| d.child(crate::a11y::end_label_scope()))
         .into_any_element()
 }

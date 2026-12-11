@@ -5,7 +5,7 @@ use gpui::{App, Context, Window, WindowAppearance};
 
 use super::Workspace;
 use crate::explorer::Explorer;
-use crate::settings::SettingsStore;
+use crate::settings::{IconTint, Material, MotionCurve, SettingsStore};
 use crate::theme;
 
 /// Actual accent color for the setting; `None` is the default Arke orange.
@@ -42,6 +42,25 @@ pub(crate) fn apply_theme(window: &mut Window, cx: &mut App) {
     // The sidebar and top bar in the file list's color (#576).
     theme::set_frame_paper(look.tint == crate::settings::Tint::Paper);
     crate::prefs::apply(&look, cx);
+    // Animation timing and the icon color are app-wide too: every window reads them as it draws.
+    crate::motion::set_speed(look.motion_speed);
+    crate::motion::set_curve(match look.motion_curve {
+        MotionCurve::Linear => crate::motion::Curve::Linear,
+        MotionCurve::EaseOut => crate::motion::Curve::EaseOut,
+        MotionCurve::EaseOutSoft => crate::motion::Curve::EaseOutSoft,
+        MotionCurve::Spring => crate::motion::Curve::Spring,
+        MotionCurve::Bezier(numbers) => {
+            crate::motion::Curve::Bezier(numbers.map(|thousandth| f32::from(thousandth) / 1000.))
+        }
+    });
+
+    theme::set_icon_tint(match look.icon_tint {
+        IconTint::Category => theme::IconColor::Category,
+        IconTint::Accent => theme::IconColor::Accent,
+        IconTint::Tint => theme::IconColor::Tint,
+        IconTint::Paper => theme::IconColor::Paper,
+        IconTint::Color(color) => theme::IconColor::Color(color),
+    });
     theme::set_font(&look.font);
     theme::set_scale(look.ui_scale);
     theme::set_sidebar_base(look.sidebar_width);
@@ -52,19 +71,35 @@ pub(crate) fn apply_theme(window: &mut Window, cx: &mut App) {
             f32::from(look.background_opacity.clamp(5, 100)) / 100.,
         )
     }));
-    // Material follows the setting; machines without Mica always get solid (Acrylic included).
-    theme::set_mica(look.material != crate::settings::Material::Solid);
-    theme::set_acrylic(look.material == crate::settings::Material::Acrylic);
-    window.set_background_appearance(if theme::mica() {
-        match look.material {
-            crate::settings::Material::MicaAlt => gpui::WindowBackgroundAppearance::MicaAltBackdrop,
-            crate::settings::Material::Acrylic => gpui::WindowBackgroundAppearance::AcrylicBackdrop,
-            crate::settings::Material::Mica | crate::settings::Material::Solid => {
-                gpui::WindowBackgroundAppearance::MicaBackdrop
-            }
+    // Material follows the setting. Mica and Acrylic are Windows 11 22H2 materials; where they
+    // are unavailable, and for Blur itself, the platform layer's blur stands in, and the frame
+    // and paper layers thin out to let it show (see `theme::blur`).
+    let material = look.material;
+    let backdrop = match material {
+        Material::Solid => crate::platform::sys::Backdrop::Solid,
+        Material::Blur => crate::platform::sys::Backdrop::Blur,
+        Material::Acrylic => crate::platform::sys::Backdrop::Acrylic,
+        Material::Mica => crate::platform::sys::Backdrop::Mica { alt: false },
+        Material::MicaAlt => crate::platform::sys::Backdrop::Mica { alt: true },
+    };
+    theme::set_mica(matches!(
+        material,
+        Material::Mica | Material::MicaAlt | Material::Acrylic
+    ));
+    theme::set_acrylic(material == Material::Acrylic);
+    theme::set_blur(material == Material::Blur || (!theme::mica() && material != Material::Solid));
+    theme::set_material_alpha(look.material_opacity);
+    // GPUI has to know the window is translucent, or the renderer draws an opaque background
+    // over the blur: everything that is not solid asks for the blur when Mica is unavailable.
+    window.set_background_appearance(match material {
+        Material::Solid => gpui::WindowBackgroundAppearance::Opaque,
+        Material::Blur => gpui::WindowBackgroundAppearance::Blurred,
+        Material::Acrylic if theme::mica() => gpui::WindowBackgroundAppearance::AcrylicBackdrop,
+        Material::MicaAlt if theme::mica() => gpui::WindowBackgroundAppearance::MicaAltBackdrop,
+        Material::Mica if theme::mica() => gpui::WindowBackgroundAppearance::MicaBackdrop,
+        Material::Acrylic | Material::Mica | Material::MicaAlt => {
+            gpui::WindowBackgroundAppearance::Blurred
         }
-    } else {
-        gpui::WindowBackgroundAppearance::Opaque
     });
     let chosen = match SettingsStore::global(cx).read(cx).settings.theme {
         crate::settings::ThemeMode::Light => Some(false),
@@ -80,10 +115,17 @@ pub(crate) fn apply_theme(window: &mut Window, cx: &mut App) {
         theme::set_dark(dark);
         window.refresh();
     }
-    if theme::mica()
-        && let Some(hwnd) = Explorer::owner_from(window)
-    {
-        crate::platform::sys::set_dark_frame(hwnd, dark);
+    if let Some(hwnd) = Explorer::owner_from(window) {
+        if theme::material_on() {
+            crate::platform::sys::set_dark_frame(hwnd, dark);
+        }
+        // After GPUI's own backdrop call above: this is the one that decides, since it also
+        // carries the opacity and the Windows 10 fallback.
+        let opacity = u32::from(look.material_opacity.min(100));
+        let alpha = u8::try_from((opacity * 255 / 100).max(1)).unwrap_or(255);
+        crate::platform::sys::set_backdrop(hwnd, backdrop, alpha);
+        let scale = window.scale_factor();
+        crate::platform::sys::set_window_corner(hwnd, look.corner.radius(scale), scale);
     }
 }
 

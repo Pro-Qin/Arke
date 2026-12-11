@@ -1999,6 +1999,8 @@ fn material_preview(material: Material, (width, height): (f32, f32)) -> gpui::Di
         Material::MicaAlt => 0.84,
         // The window shows more of what is behind it than with Mica.
         Material::Acrylic => 0.6,
+        // Windows 10's blur: the plainest of the four, so the most of the desktop shows.
+        Material::Blur => 0.5,
         Material::Solid => 1.,
     };
     let frame = match material {

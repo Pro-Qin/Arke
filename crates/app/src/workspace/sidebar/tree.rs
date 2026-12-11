@@ -404,7 +404,16 @@ impl Sidebar {
                     cx,
                 ))
                 .child(match icon {
-                    Some(icon) => crate::assets::tinted(icon, theme::icon(), theme::text_muted()),
+                    Some(icon) => {
+                        let store = crate::settings::SettingsStore::global(cx);
+                        let settings = store.read(cx).settings.clone();
+                        crate::assets::tinted_in(
+                            icon,
+                            theme::icon(),
+                            theme::text_muted(),
+                            drive_paint(path, &settings),
+                        )
+                    }
                     None => kind_icon(FileKind::Folder, theme::icon()),
                 })
                 .child(match renaming {
@@ -1307,6 +1316,24 @@ fn row_look() -> crate::motion::Look {
         line: None,
         radius: theme::r_8(),
     }
+}
+
+/// What the drive `path` is on was given in Settings (`drive_looks`), if anything.
+fn drive_paint(
+    path: &Path,
+    settings: &crate::settings::Settings,
+) -> Option<crate::assets::DrivePaint> {
+    let key = crate::settings::drive_key_of(path)?;
+    let look = settings.drive_looks.iter().find(|look| look.key == key)?;
+    let tint = match look.tint {
+        Some(crate::settings::Tint::Color(color)) => Some(theme::accent_preview(color).into()),
+        Some(crate::settings::Tint::Accent) => Some(theme::accent_default().into()),
+        _ => None,
+    };
+    (tint.is_some() || look.icon.is_some()).then(|| crate::assets::DrivePaint {
+        tint,
+        icon: look.icon.clone(),
+    })
 }
 
 #[cfg(test)]

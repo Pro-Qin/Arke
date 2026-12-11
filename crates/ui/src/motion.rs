@@ -41,7 +41,7 @@
 //! `App::set_reduce_motion`, so every `with_animation` draws its final state at once, and no ghosts
 //! are made.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use gpui::{
@@ -59,6 +59,125 @@ pub(crate) const BASE: Duration = Duration::from_millis(180);
 pub const EXIT: Duration = Duration::from_millis(120);
 /// A one-off highlight fading out.
 pub const FLASH: Duration = Duration::from_millis(1600);
+
+/// Animation speed in percent (10..=300): 100 is the timing above, 200 twice as fast.
+static SPEED: AtomicU32 = AtomicU32::new(100);
+/// The easing entrances use ([`Curve`]), as its code; [`Curve::EaseOut`] is the built-in one.
+static CURVE: AtomicU32 = AtomicU32::new(1);
+/// [`Curve::Bezier`]'s four numbers, each in thousandths.
+static BEZIER: [AtomicU32; 4] = [
+    AtomicU32::new(250),
+    AtomicU32::new(100),
+    AtomicU32::new(250),
+    AtomicU32::new(1000),
+];
+
+/// How entrances are eased. The built-in curves are the ones the animations were tuned with.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Curve {
+    /// A steady pace, start to end.
+    Linear,
+    /// The built-in one: a fast start and a soft landing.
+    #[default]
+    EaseOut,
+    /// A gentler landing, for a panel sliding by its own width.
+    EaseOutSoft,
+    /// Passes the target by about a tenth: for places and sizes, never for opacity.
+    Spring,
+    /// `cubic-bezier(x1, y1, x2, y2)`, each 0..=1.
+    Bezier([f32; 4]),
+}
+
+impl Curve {
+    /// The code stored in [`CURVE`].
+    const fn code(self) -> u32 {
+        match self {
+            Self::Linear => 0,
+            Self::EaseOut => 1,
+            Self::EaseOutSoft => 2,
+            Self::Spring => 3,
+            Self::Bezier(_) => 4,
+        }
+    }
+}
+
+/// The easing entrances use now.
+pub fn curve() -> Curve {
+    match CURVE.load(Ordering::Relaxed) {
+        0 => Curve::Linear,
+        2 => Curve::EaseOutSoft,
+        3 => Curve::Spring,
+        4 => Curve::Bezier([
+            BEZIER[0].load(Ordering::Relaxed) as f32 / 1000.,
+            BEZIER[1].load(Ordering::Relaxed) as f32 / 1000.,
+            BEZIER[2].load(Ordering::Relaxed) as f32 / 1000.,
+            BEZIER[3].load(Ordering::Relaxed) as f32 / 1000.,
+        ]),
+        _ => Curve::EaseOut,
+    }
+}
+
+/// Sets the easing entrances use. Returns whether it changed.
+pub fn set_curve(value: Curve) -> bool {
+    if let Curve::Bezier(numbers) = value {
+        for (slot, number) in BEZIER.iter().zip(numbers) {
+            slot.store(
+                (number.clamp(0., 1.) * 1000.).round() as u32,
+                Ordering::Relaxed,
+            );
+        }
+    }
+    CURVE.swap(value.code(), Ordering::Relaxed) != value.code()
+}
+
+/// Animation speed in percent (10..=300).
+pub fn speed_pct() -> u32 {
+    SPEED.load(Ordering::Relaxed)
+}
+
+/// Sets the animation speed in percent, clamped to 10..=300. Returns whether it changed.
+pub fn set_speed(percent: u32) -> bool {
+    let value = percent.clamp(10, 300);
+    SPEED.swap(value, Ordering::Relaxed) != value
+}
+
+/// `base` at the configured speed: the same duration at 100%.
+fn scaled(base: Duration) -> Duration {
+    let speed = speed_pct();
+    if speed == 100 {
+        return base;
+    }
+    let micros = base.as_micros() as f64 * 100. / f64::from(speed);
+    Duration::from_micros(micros as u64)
+}
+
+/// The configured easing at progress `t`.
+pub fn ease(t: f32) -> f32 {
+    match curve() {
+        Curve::Linear => t.clamp(0., 1.),
+        Curve::EaseOut => ease_out(t),
+        Curve::EaseOutSoft => ease_out_soft(t),
+        Curve::Spring => spring(t).max(0.),
+        Curve::Bezier(numbers) => bezier(t, numbers),
+    }
+}
+
+/// A cubic bezier easing curve, solved for `x = t` by bisection (24 steps is under a
+/// thousandth of the way off, and it never runs away like Newton's method can).
+fn bezier(t: f32, [x1, y1, x2, y2]: [f32; 4]) -> f32 {
+    let x = |u: f32| 3. * (1. - u) * (1. - u) * u * x1 + 3. * (1. - u) * u * u * x2 + u * u * u;
+    let y = |u: f32| 3. * (1. - u) * (1. - u) * u * y1 + 3. * (1. - u) * u * u * y2 + u * u * u;
+    let (mut low, mut high): (f32, f32) = (0., 1.);
+    for _ in 0..24 {
+        let mid = low.midpoint(high);
+        if x(mid) < t {
+            low = mid;
+        } else {
+            high = mid;
+        }
+    }
+    y(low.midpoint(high)).clamp(0., 1.)
+}
 
 /// Entrance offset for flyouts dropping from their button.
 pub const NUDGE: f32 = 4.;
@@ -130,28 +249,30 @@ pub(crate) fn ease_in(t: f32) -> f32 {
 
 /// Surfaces entering or moving ([`BASE`], eased out).
 pub fn enter() -> Animation {
-    Animation::new(BASE).with_easing(ease_out)
+    Animation::new(scaled(BASE)).with_easing(ease)
 }
 
 /// A panel sliding in by its own width, the sidebar ([`BASE`], eased with [`ease_out_soft`]).
 pub fn drawer() -> Animation {
-    Animation::new(BASE).with_easing(ease_out_soft)
+    // The sidebar keeps its softer curve whatever the easing setting says: over its own width a
+    // quintic curve reads as a jump.
+    Animation::new(scaled(BASE)).with_easing(ease_out_soft)
 }
 
 /// A context menu appearing ([`MENU`], eased out: most of the fade lands on the first frame, so
 /// it reads as instant without popping). Draw it with [`fade_in`].
 pub fn menu_enter() -> Animation {
-    Animation::new(MENU).with_easing(ease_out)
+    Animation::new(scaled(MENU)).with_easing(ease)
 }
 
 /// A control changing state in place ([`FAST`], eased out).
 pub fn fast() -> Animation {
-    Animation::new(FAST).with_easing(ease_out)
+    Animation::new(scaled(FAST)).with_easing(ease)
 }
 
 /// A dismissed surface leaving ([`EXIT`], linear progress: [`slide_out`] eases the motion in).
 pub fn exit() -> Animation {
-    Animation::new(EXIT)
+    Animation::new(scaled(EXIT))
 }
 
 /// Element at progress `t` (0 to 1): fades in and slides from offset (`dx`, `dy`) into place.

@@ -781,6 +781,11 @@ static MICA: AtomicBool = AtomicBool::new(false);
 static ACRYLIC: AtomicBool = AtomicBool::new(false);
 /// The frame (sidebar, top bar) takes the paper's color, as the file list (#576).
 static FRAME_PAPER: AtomicBool = AtomicBool::new(false);
+/// The backdrop is a plain blur (no Mica): the material the frame and paper sit on, where
+/// Windows has no Mica (Windows 10, or the user picked Blur).
+static BLUR: AtomicBool = AtomicBool::new(false);
+/// How much of the frame and paper layers keep their own color, in percent (0..=100).
+static MATERIAL_ALPHA: AtomicU32 = AtomicU32::new(100);
 /// Bumped on every mode or accent change. Each window remembers the version it drew and repaints fully on mismatch.
 static LOOK: AtomicU32 = AtomicU32::new(0);
 
@@ -1004,9 +1009,46 @@ pub fn set_acrylic(on: bool) {
     }
 }
 
-/// Whether the translucent background is Acrylic.
+/// Whether the translucent background is Acrylic (or a plain blur, which needs the same
+/// heavier layers: what shows through is other windows, not just the wallpaper).
 pub fn acrylic() -> bool {
-    mica() && ACRYLIC.load(Ordering::Relaxed)
+    (mica() && ACRYLIC.load(Ordering::Relaxed)) || blur()
+}
+
+/// The window's backdrop is a plain blur rather than Mica ([`set_blur`]).
+pub fn blur() -> bool {
+    BLUR.load(Ordering::Relaxed)
+}
+
+/// Sets whether the backdrop is a plain blur. Returns whether it changed.
+pub fn set_blur(on: bool) -> bool {
+    if BLUR.swap(on, Ordering::Relaxed) == on {
+        return false;
+    }
+    LOOK.fetch_add(1, Ordering::Relaxed);
+    true
+}
+
+/// Whether the window draws on a material at all: Mica, or a plain blur.
+pub fn material_on() -> bool {
+    mica() || blur()
+}
+
+/// How much of the frame and paper layers keep their color (0..=1), from
+/// [`set_material_alpha`]. 1 is the built-in look.
+pub fn material_alpha() -> f32 {
+    MATERIAL_ALPHA.load(Ordering::Relaxed) as f32 / 100.
+}
+
+/// Sets how much of the material shows through, in percent (0..=100). Returns whether it
+/// changed.
+pub fn set_material_alpha(percent: u8) -> bool {
+    let value = u32::from(percent.min(100));
+    if MATERIAL_ALPHA.swap(value, Ordering::Relaxed) == value {
+        return false;
+    }
+    LOOK.fetch_add(1, Ordering::Relaxed);
+    true
 }
 
 /// How much of what Mica's layers leave showing Acrylic's layers cover too. Acrylic is lighter
@@ -1025,11 +1067,13 @@ const fn acrylic_alpha(mica: f32, cover: f32) -> f32 {
 
 /// The opacity of a translucent layer over the current material, given its opacity over Mica.
 fn over_material(mica: f32, cover: f32) -> f32 {
-    if acrylic() {
+    let over = if acrylic() {
         acrylic_alpha(mica, cover)
     } else {
         mica
-    }
+    };
+    // The opacity setting scales both: at 100% the layer is exactly as it was built.
+    over * material_alpha()
 }
 
 // --- Background tint ---
@@ -1290,7 +1334,7 @@ pub fn frame() -> Rgba {
         return paper();
     }
     let base = mix(ground(), signal(), p().frame_tint);
-    if !mica() {
+    if !material_on() {
         return base;
     }
     // Use a heavier layer when tinted, otherwise the material washes out the color.
@@ -1331,7 +1375,7 @@ pub fn here_fill() -> Rgba {
 
 /// Paper (list, preview): a translucent layer over the material under Mica (like WinUI's Layer), solid surface otherwise.
 pub fn paper() -> Rgba {
-    if !mica() {
+    if !material_on() {
         return surface();
     }
     let base = paper_tint(2).unwrap_or_else(|| {
@@ -1941,7 +1985,69 @@ pub fn folder_depth_colors() -> (Rgba, Rgba, Rgba) {
 /// and on Home, or `None` for icons drawn in the text color. Same rule as the file types: this
 /// theme's fixed lightness and chroma with one hue per place, so no place shouts; devices are a
 /// muted steel. The fill is the line color, translucent, so it follows the surface under it.
+/// The color every icon is drawn in, from the appearance setting; [`NO_ACCENT`] keeps the
+/// built-in per-kind colors. A custom color keeps its top byte set, so it cannot be mistaken
+/// for one of the three fixed choices.
+static ICON_TINT: AtomicU32 = AtomicU32::new(NO_ACCENT);
+const ICON_ACCENT: u32 = 0;
+const ICON_TINT_COLOR: u32 = 1;
+const ICON_PAPER: u32 = 2;
+const ICON_CUSTOM: u32 = 0xff00_0000;
+
+/// The color icons are drawn in ([`set_icon_tint`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum IconColor {
+    /// The built-in color of each kind: folders amber, file types by their hue, places by theirs.
+    #[default]
+    Category,
+    /// The accent color.
+    Accent,
+    /// The frame tint, when one is set.
+    Tint,
+    /// The paper the file list is drawn on.
+    Paper,
+    /// A color of the user's own.
+    Color(u32),
+}
+
+/// Sets the color icons are drawn in. Returns whether it changed.
+pub fn set_icon_tint(color: IconColor) -> bool {
+    let value = match color {
+        IconColor::Category => NO_ACCENT,
+        IconColor::Accent => ICON_ACCENT,
+        IconColor::Tint => ICON_TINT_COLOR,
+        IconColor::Paper => ICON_PAPER,
+        IconColor::Color(rgb) => ICON_CUSTOM | (rgb & 0x00ff_ffff),
+    };
+    if ICON_TINT.swap(value, Ordering::Relaxed) == value {
+        return false;
+    }
+    LOOK.fetch_add(1, Ordering::Relaxed);
+    true
+}
+
+/// The color icons are drawn in, or `None` for the built-in per-kind colors. A custom color
+/// keeps this theme's lightness and chroma, so it reads on every surface.
+fn icon_override() -> Option<Rgba> {
+    match ICON_TINT.load(Ordering::Relaxed) {
+        NO_ACCENT => None,
+        ICON_ACCENT => Some(signal()),
+        ICON_TINT_COLOR => Some(frame()),
+        ICON_PAPER => Some(paper()),
+        custom => {
+            let (_, _, hue) = to_oklch(hex(custom & 0x00ff_ffff));
+            Some(in_gamut(p().kind_l, p().kind_c, hue))
+        }
+    }
+}
+
+/// A place's icon color: the line, and the soft fill drawn under it.
 pub fn place_tint(icon: Icon) -> Option<(Rgba, Rgba)> {
+    if let Some(color) = icon_override()
+        && place_hue(icon).is_some()
+    {
+        return Some((color, alpha(color, if is_dark() { 0.24 } else { 0.18 })));
+    }
     place_tint_in(icon, p(), is_dark())
 }
 
@@ -1961,6 +2067,11 @@ const FOLDER_GLYPH_L: f32 = 0.5;
 /// ([`folder_colors`]), so the glyph is too. `None` for an icon with no glyph.
 pub fn folder_glyph_color(icon: Icon) -> Option<Rgba> {
     icon.folder_glyph()?;
+    if let Some(color) = icon_override() {
+        // Same lightness as the built-in glyph: it has to read on the folder's amber.
+        let (_, _, hue) = to_oklch(color);
+        return Some(in_gamut(FOLDER_GLYPH_L, LIGHT.kind_c, hue));
+    }
     let (hue, chroma) = place_hue(icon)?;
     Some(in_gamut(FOLDER_GLYPH_L, LIGHT.kind_c * chroma, hue))
 }
@@ -2004,6 +2115,16 @@ const PAPER_NEUTRAL: Rgba = hex(0x6f6f6f);
 /// don't follow the theme: the dark theme's light text and lighter type colors would wash out on
 /// white (a text file's lines disappeared entirely).
 pub fn file_glyph(kind: FileKind) -> Option<(Icon, Rgba)> {
+    let (icon, color) = file_glyph_builtin(kind)?;
+    // One color for every icon keeps the shapes and drops the per-kind hues.
+    Some(match icon_override() {
+        Some(tint) => (icon, tint),
+        None => (icon, color),
+    })
+}
+
+/// [`file_glyph`] with the built-in per-kind colors.
+fn file_glyph_builtin(kind: FileKind) -> Option<(Icon, Rgba)> {
     let hue = |h: f32| oklch(LIGHT.kind_l, LIGHT.kind_c, h);
     let neutral = PAPER_NEUTRAL;
     Some(match kind {

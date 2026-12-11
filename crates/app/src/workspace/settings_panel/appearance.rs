@@ -26,7 +26,8 @@ use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::keynav::KeyStop as _;
 use crate::settings::{
-    Accent, DarkShade, Density, Material, Settings, SettingsStore, ThemeMode, Tint,
+    Accent, CornerStyle, DarkShade, Density, DriveLook, IconTint, Material, MotionCurve, Settings,
+    SettingsStore, ThemeMode, Tint,
 };
 use crate::text_input::{InputEvent, TextInput};
 use crate::theme;
@@ -87,18 +88,22 @@ pub(super) fn dark_style(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyEle
 }
 
 /// The materials of the sidebar and the top bar (Windows 11 only).
-pub(super) fn material_options() -> [(Material, Cow<'static, str>); 4] {
+pub(super) fn material_options() -> [(Material, Cow<'static, str>); 5] {
     [
         (Material::Mica, t!("material.mica")),
         (Material::MicaAlt, t!("material.mica_alt")),
         (Material::Acrylic, t!("material.acrylic")),
+        // Windows 10 has no Mica and no DWM Acrylic; the plain blur is what it has.
+        (Material::Blur, t!("material.blur")),
         (Material::Solid, t!("material.solid")),
     ]
 }
 
 /// Whether the material is shown: on Windows 11 only. Without it the tint is the card's own row.
 pub(super) fn material_shown(_: &Page<'_>) -> bool {
-    theme::mica_available()
+    // Shown on every Windows build now: Blur is the material Windows 10 can draw, and Mica and
+    // Acrylic fall back to it there (the labels say which needs Windows 11 22H2).
+    true
 }
 
 /// The window background card: the material of the sidebar and the top bar, with the tint as the
@@ -138,6 +143,313 @@ pub(super) fn tint(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
             control,
         )
     }
+}
+
+/// How much of the window material shows through (0 to 100 %).
+pub(super) fn material_opacity(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
+        Icon::Window,
+        t!("settings.material_opacity"),
+        Some(t!("settings.material_opacity_desc")),
+        percent_slider(
+            "material-opacity",
+            t!("settings.material_opacity"),
+            p.s.material_opacity.min(100),
+            std::rc::Rc::clone(&p.panel.slider_drag),
+            std::rc::Rc::new(set_material_opacity),
+        ),
+    )
+}
+
+fn set_material_opacity(value: u8, cx: &mut App) {
+    if SettingsStore::global(cx).read(cx).settings.material_opacity != value {
+        set(cx, |st| st.material_opacity = value);
+    }
+}
+
+/// The window's four corners (Windows 10 rounds them by clipping the window).
+pub(super) fn corner(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
+        Icon::Window,
+        t!("settings.corner"),
+        Some(t!("settings.corner_desc")),
+        choice(
+            "corner",
+            &corner_options(p.s.corner),
+            p.s.corner,
+            |st, v| st.corner = v,
+            p.ui,
+        ),
+    )
+}
+
+/// The corner choices: the system's, square, and four radii; a radius set some other way (the
+/// settings file) is listed too, so the current one always is.
+pub(super) fn corner_options(current: CornerStyle) -> Vec<(CornerStyle, Cow<'static, str>)> {
+    let mut options = vec![
+        (CornerStyle::System, t!("corner.system")),
+        (CornerStyle::Square, t!("corner.square")),
+        (CornerStyle::Rounded(4), t!("corner.rounded_4")),
+        (CornerStyle::Rounded(8), t!("corner.rounded_8")),
+        (CornerStyle::Rounded(12), t!("corner.rounded_12")),
+        (CornerStyle::Rounded(16), t!("corner.rounded_16")),
+    ];
+    if !options.iter().any(|(style, _)| *style == current)
+        && let CornerStyle::Rounded(px) = current
+    {
+        options.push((
+            current,
+            Cow::Owned(t!("corner.rounded", px = px).into_owned()),
+        ));
+    }
+    options
+}
+
+/// The color every icon is drawn in.
+pub(super) fn icon_tint(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
+        Icon::Window,
+        t!("settings.icon_tint"),
+        Some(t!("settings.icon_tint_desc")),
+        choice(
+            "icon-tint",
+            &icon_tint_options(p.s.icon_tint),
+            p.s.icon_tint,
+            |st, v| st.icon_tint = v,
+            p.ui,
+        ),
+    )
+}
+
+/// The icon colors: each kind's own, the accent, the frame tint, the paper, and any other
+/// color set in the settings file.
+pub(super) fn icon_tint_options(current: IconTint) -> Vec<(IconTint, Cow<'static, str>)> {
+    let mut options = vec![
+        (IconTint::Category, t!("icon_tint.category")),
+        (IconTint::Accent, t!("icon_tint.accent")),
+        (IconTint::Tint, t!("icon_tint.tint")),
+        (IconTint::Paper, t!("icon_tint.paper")),
+    ];
+    options.extend(
+        theme::ACCENT_PRESETS
+            .iter()
+            .map(|&(name, color)| (IconTint::Color(color), accent_name(name))),
+    );
+    if let IconTint::Color(color) = current
+        && !options.iter().any(|(tint, _)| *tint == current)
+    {
+        options.push((current, Cow::Owned(Accent::hex(color))));
+    }
+    options
+}
+
+/// The drives' row ids: one per letter, since a row's id has to be a `'static` string.
+const DRIVE_TINT_IDS: [&str; 26] = [
+    "drive-a", "drive-b", "drive-c", "drive-d", "drive-e", "drive-f", "drive-g", "drive-h",
+    "drive-i", "drive-j", "drive-k", "drive-l", "drive-m", "drive-n", "drive-o", "drive-p",
+    "drive-q", "drive-r", "drive-s", "drive-t", "drive-u", "drive-v", "drive-w", "drive-x",
+    "drive-y", "drive-z",
+];
+const DRIVE_ICON_IDS: [&str; 26] = [
+    "drive-icon-a",
+    "drive-icon-b",
+    "drive-icon-c",
+    "drive-icon-d",
+    "drive-icon-e",
+    "drive-icon-f",
+    "drive-icon-g",
+    "drive-icon-h",
+    "drive-icon-i",
+    "drive-icon-j",
+    "drive-icon-k",
+    "drive-icon-l",
+    "drive-icon-m",
+    "drive-icon-n",
+    "drive-icon-o",
+    "drive-icon-p",
+    "drive-icon-q",
+    "drive-icon-r",
+    "drive-icon-s",
+    "drive-icon-t",
+    "drive-icon-u",
+    "drive-icon-v",
+    "drive-icon-w",
+    "drive-icon-x",
+    "drive-icon-y",
+    "drive-icon-z",
+];
+const DRIVE_ICON_CLEAR_IDS: [&str; 26] = [
+    "drive-icon-clear-a",
+    "drive-icon-clear-b",
+    "drive-icon-clear-c",
+    "drive-icon-clear-d",
+    "drive-icon-clear-e",
+    "drive-icon-clear-f",
+    "drive-icon-clear-g",
+    "drive-icon-clear-h",
+    "drive-icon-clear-i",
+    "drive-icon-clear-j",
+    "drive-icon-clear-k",
+    "drive-icon-clear-l",
+    "drive-icon-clear-m",
+    "drive-icon-clear-n",
+    "drive-icon-clear-o",
+    "drive-icon-clear-p",
+    "drive-icon-clear-q",
+    "drive-icon-clear-r",
+    "drive-icon-clear-s",
+    "drive-icon-clear-t",
+    "drive-icon-clear-u",
+    "drive-icon-clear-v",
+    "drive-icon-clear-w",
+    "drive-icon-clear-x",
+    "drive-icon-clear-y",
+    "drive-icon-clear-z",
+];
+
+/// One row per drive that has a letter: its icon's own color, its own icon, and the way back to
+/// the built-in one.
+pub(super) fn drive_colors(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
+    let mask = crate::platform::windows::listed_drives();
+    let mut rows: Vec<AnyElement> = Vec::new();
+    for bit in 0..26u32 {
+        if mask & (1 << bit) == 0 {
+            continue;
+        }
+        let Some(index) = usize::try_from(bit).ok() else {
+            continue;
+        };
+        let letter = char::from(b'A' + u8::try_from(bit).unwrap_or(0));
+        let key = format!("{}:", letter.to_ascii_lowercase());
+        let current =
+            p.s.drive_looks
+                .iter()
+                .find(|look| look.key == key)
+                .and_then(|look| look.tint)
+                .unwrap_or(Tint::None);
+        let written = key;
+        let picked = written.clone();
+        let cleared = written.clone();
+        let has_icon =
+            p.s.drive_looks
+                .iter()
+                .any(|look| look.key == written && look.icon.is_some());
+        let icon_button = text_button(
+            DRIVE_ICON_IDS[index],
+            t!("settings.drive_icon"),
+            cx.listener(move |_: &mut SettingsPanel, _: &gpui::ClickEvent, _, cx| {
+                cx.emit(SettingsEvent::Browse(Browse::DriveIcon(picked.clone())));
+            }),
+        );
+        let clear_button = text_button(
+            DRIVE_ICON_CLEAR_IDS[index],
+            t!("settings.drive_icon_none"),
+            cx.listener(move |_: &mut SettingsPanel, _: &gpui::ClickEvent, _, cx| {
+                set(cx, |s| {
+                    if let Some(look) = s.drive_looks.iter_mut().find(|look| look.key == cleared) {
+                        look.icon = None;
+                    }
+                });
+            }),
+        );
+        let controls = div()
+            .flex()
+            .items_center()
+            .gap(theme::s_8())
+            .child(choice(
+                DRIVE_TINT_IDS[index],
+                &tint_options(current),
+                current,
+                move |st, value| match st.drive_looks.iter_mut().find(|look| look.key == written) {
+                    Some(look) => look.tint = (value != Tint::None).then_some(value),
+                    None if value != Tint::None => st.drive_looks.push(DriveLook {
+                        key: written.clone(),
+                        tint: Some(value),
+                        icon: None,
+                    }),
+                    None => {}
+                },
+                p.ui,
+            ))
+            .child(icon_button)
+            .when(has_icon, |d| d.child(clear_button));
+        rows.push(sub_row(
+            Cow::Owned(format!("{letter}:")),
+            controls.into_any_element(),
+        ));
+    }
+    let body = if rows.is_empty() {
+        div()
+            .child(t!("settings.drive_colors_none").to_string())
+            .into_any_element()
+    } else {
+        div().flex().flex_col().children(rows).into_any_element()
+    };
+    card(
+        Icon::Window,
+        t!("settings.drive_colors"),
+        Some(t!("settings.drive_colors_desc")),
+        body,
+    )
+}
+
+/// How fast animations run.
+pub(super) fn motion_speed(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
+        Icon::Window,
+        t!("settings.motion_speed"),
+        Some(t!("settings.motion_speed_desc")),
+        choice(
+            "motion-speed",
+            &motion_speed_options(p.s.motion_speed),
+            p.s.motion_speed,
+            |st, v| st.motion_speed = v,
+            p.ui,
+        ),
+    )
+}
+
+/// The speeds on offer, in percent; one set some other way (the settings file) is listed too.
+pub(super) fn motion_speed_options(current: u32) -> Vec<(u32, Cow<'static, str>)> {
+    let mut options: Vec<(u32, Cow<'static, str>)> = [50, 75, 100, 125, 150, 200]
+        .into_iter()
+        .map(|percent| (percent, Cow::Owned(format!("{percent}%"))))
+        .collect();
+    if !options.iter().any(|(percent, _)| *percent == current) {
+        options.push((current, Cow::Owned(format!("{current}%"))));
+        options.sort_by_key(|(percent, _)| *percent);
+    }
+    options
+}
+
+/// The easing every entrance uses.
+pub(super) fn motion_curve(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
+        Icon::Window,
+        t!("settings.motion_curve"),
+        Some(t!("settings.motion_curve_desc")),
+        choice(
+            "motion-curve",
+            &motion_curve_options(p.s.motion_curve),
+            p.s.motion_curve,
+            |st, v| st.motion_curve = v,
+            p.ui,
+        ),
+    )
+}
+
+/// The curves on offer; a bezier set in the settings file keeps its place as "Custom".
+pub(super) fn motion_curve_options(current: MotionCurve) -> Vec<(MotionCurve, Cow<'static, str>)> {
+    let mut options = vec![
+        (MotionCurve::EaseOut, t!("curve.ease_out")),
+        (MotionCurve::EaseOutSoft, t!("curve.ease_out_soft")),
+        (MotionCurve::Linear, t!("curve.linear")),
+        (MotionCurve::Spring, t!("curve.spring")),
+    ];
+    if let MotionCurve::Bezier(_) = current {
+        options.push((current, t!("curve.custom")));
+    }
+    options
 }
 
 /// The tints: none, the accent's, the file list's, and each swatch color; a color set some other
@@ -755,24 +1067,44 @@ fn background_body(
 /// Opacity slider, 0 to 100 %. Press anywhere on it to jump there, drag to adjust; the setting
 /// (and the list behind) follows while dragging.
 fn opacity_slider(value: u8, dragging: std::rc::Rc<std::cell::Cell<bool>>) -> AnyElement {
+    percent_slider(
+        "backdrop-opacity",
+        t!("settings.background_opacity"),
+        value,
+        dragging,
+        std::rc::Rc::new(set_backdrop_opacity),
+    )
+}
+
+/// Writes a percent slider's new value into the settings.
+type SetPercent = std::rc::Rc<dyn Fn(u8, &mut App)>;
+
+/// A 0 to 100 % slider: press anywhere on it to jump there, drag to adjust, and the setting
+/// follows while dragging. `set` writes the value; `label` is its accessible name.
+fn percent_slider(
+    id: &'static str,
+    label: Cow<'static, str>,
+    value: u8,
+    dragging: std::rc::Rc<std::cell::Cell<bool>>,
+    set: SetPercent,
+) -> AnyElement {
     let value = value.min(100);
+    let on_drag = std::rc::Rc::clone(&set);
     let track = crate::slider::slider(
         f32::from(value) / 100.,
         dragging,
         // 0 to 1 in, 0 to 100 out: the cast can't truncate.
-        std::rc::Rc::new(|fraction: f32, _: &mut Window, cx: &mut App| {
-            set_backdrop_opacity((fraction * 100.).round() as u8, cx);
+        std::rc::Rc::new(move |fraction: f32, _: &mut Window, cx: &mut App| {
+            on_drag((fraction * 100.).round() as u8, cx);
         }),
     )
     .w(slider_w());
     // A tab stop of its own: Left and Right move it by 5, Page Up and Page Down by 20, Home and
     // End to either end, as a Windows slider (#322).
+    let on_key = std::rc::Rc::clone(&set);
     div()
-        .id("backdrop-opacity")
-        .a11y(
-            gpui::Role::Slider,
-            t!("settings.background_opacity").into_owned(),
-        )
+        .id(id)
+        .a11y(gpui::Role::Slider, label.to_string())
         .a11y_node(move |node| {
             node.set_numeric_value(f64::from(value));
             node.set_min_numeric_value(0.);
@@ -795,7 +1127,7 @@ fn opacity_slider(value: u8, dragging: std::rc::Rc<std::cell::Cell<bool>>) -> An
                 _ => return,
             };
             cx.stop_propagation();
-            set_backdrop_opacity(to, cx);
+            on_key(to, cx);
         })
         .child(track)
         .into_any_element()

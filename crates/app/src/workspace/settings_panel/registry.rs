@@ -627,6 +627,54 @@ pub(super) static ROWS: &[Row] = &[
                 )
         },
     })),
+    // How much of the material shows through: the line under the material card.
+    Row::new(
+        (P::Appearance, G::Colors, 65),
+        "material-opacity",
+        "settings.material_opacity",
+        appearance::material_opacity,
+    )
+    .sub()
+    .words(&["transparency", "see-through", "blur"])
+    .holds(plain!(material_opacity, |s| Cow::Owned(format!(
+        "{}%",
+        s.material_opacity.min(100)
+    )))),
+    Row::new(
+        (P::Appearance, G::Colors, 70),
+        "corner",
+        "settings.corner",
+        appearance::corner,
+    )
+    .words(&["rounded", "radius", "square"])
+    .holds(plain!(corner, |s| label_of(
+        &appearance::corner_options(s.corner),
+        &s.corner
+    ))),
+    Row::new(
+        (P::Appearance, G::Colors, 80),
+        "icon-tint",
+        "settings.icon_tint",
+        appearance::icon_tint,
+    )
+    .words(&["folder color", "icon color"])
+    .holds(plain!(icon_tint, |s| label_of(
+        &appearance::icon_tint_options(s.icon_tint),
+        &s.icon_tint
+    ))),
+    // Each drive's own icon color, under the icons' own.
+    Row::new(
+        (P::Appearance, G::Colors, 85),
+        "drive-colors",
+        "settings.drive_colors",
+        appearance::drive_colors,
+    )
+    .words(&["drive", "volume", "disk", "letter"])
+    .holds(Holds::Value(Value {
+        differs: |s, d| s.drive_looks != d.drive_looks,
+        copy: |to, from| to.drive_looks.clone_from(&from.drive_looks),
+        words: |s| Cow::Owned(s.drive_looks.len().to_string()),
+    })),
     Row::new(
         (P::Appearance, G::Type, 10),
         "font",
@@ -646,6 +694,28 @@ pub(super) static ROWS: &[Row] = &[
     )
     .words(&["zoom", "size"])
     .holds(plain!(ui_scale, |s| Cow::Owned(format!("{}%", s.ui_scale)))),
+    Row::new(
+        (P::Appearance, G::Type, 25),
+        "motion-speed",
+        "settings.motion_speed",
+        appearance::motion_speed,
+    )
+    .words(&["animation", "speed", "fast", "slow"])
+    .holds(plain!(motion_speed, |s| label_of(
+        &appearance::motion_speed_options(s.motion_speed),
+        &s.motion_speed
+    ))),
+    Row::new(
+        (P::Appearance, G::Type, 26),
+        "motion-curve",
+        "settings.motion_curve",
+        appearance::motion_curve,
+    )
+    .words(&["animation", "easing", "bezier"])
+    .holds(plain!(motion_curve, |s| label_of(
+        &appearance::motion_curve_options(s.motion_curve),
+        &s.motion_curve
+    ))),
     Row::new(
         (P::Appearance, G::Type, 30),
         "density",
@@ -859,6 +929,19 @@ pub(super) static ROWS: &[Row] = &[
         sorting::folder_views,
     )
     .holds(on_off!(remember_folder_views)),
+    // Grouping kept for the folder on screen alone, or for every folder (`sort_scope`).
+    Row::new(
+        (P::Browsing, G::ViewSort, 55),
+        "sort-scope",
+        "settings.sort_scope",
+        sorting::sort_scope,
+    )
+    .sub()
+    .words(&["layout", "grouping", "per folder"])
+    .holds(plain!(sort_scope, |s| label_of(
+        &sorting::sort_scope_options(),
+        &s.sort_scope
+    ))),
     Row::new(
         (P::Browsing, G::Details, 10),
         "columns",

@@ -21,8 +21,10 @@ use std::path::Path;
 use arke_core::{NavKind, SortColumn, SortSpec};
 use gpui::{Context, Entity};
 
+use super::toolbar::ViewSwitch;
 use super::{Explorer, IconSize, ViewMode};
 use crate::folder_views::{FolderView, FolderViewStore, folder_key};
+use crate::settings::{SettingsStore, SortScope};
 use crate::shell::{KnownFolder, PlaceKind};
 
 /// What a tab showed before a navigation applied the target's view, to put back if the target
@@ -170,6 +172,39 @@ impl Explorer {
         self.sort = sort;
         self.set_icon_size(remembered.map_or(self.folder_view.defaults.2, |v| v.icons));
         self.set_view_mode(view, cx);
+        // Grouping kept for this folder alone follows the folder; every other one takes the
+        // settings' own.
+        if SettingsStore::global(cx).read(cx).settings.sort_scope == SortScope::ThisFolder {
+            let group = FolderViewStore::global(cx).update(cx, |s, _| s.group_of(target));
+            if let Some(group) = group
+                && self.display.group_rows != group
+            {
+                self.display.group_rows = group;
+                self.ensure_sorted(cx);
+            }
+        }
+    }
+
+    /// Turns a view switch: with grouping set to "this folder only", the switch is the folder's,
+    /// so the next folder opened shows the settings' grouping again.
+    pub(super) fn flip_switch(&mut self, switch: ViewSwitch, cx: &mut Context<Self>) {
+        if matches!(switch, ViewSwitch::GroupRows)
+            && SettingsStore::global(cx).read(cx).settings.sort_scope == SortScope::ThisFolder
+            && let Some(path) = self.current_path().map(Path::to_path_buf)
+        {
+            let group = !self.display.group_rows;
+            self.display.group_rows = group;
+            FolderViewStore::global(cx).update(cx, |s, cx| {
+                s.record_group(&path, Some(group), cx);
+            });
+            self.ensure_sorted(cx);
+            cx.notify();
+            return;
+        }
+        // Everything else is a setting of the whole app.
+        SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(|st| switch.flip(st), cx);
+        });
     }
 
     /// Whether `path` is the Downloads known folder (from the places loaded off the UI thread; none

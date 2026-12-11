@@ -113,6 +113,9 @@ struct StoredFolder {
     /// Secondary and tertiary sort keys; left out when there are none. Older Arke ignores it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     then_by: Vec<StoredKey>,
+    /// Grouping set for this folder alone; left out while the folder follows the settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    group_rows: Option<bool>,
 }
 
 /// A further sort key as stored.
@@ -174,6 +177,9 @@ struct Slot {
     /// The path as last recorded, for the file
     path: PathBuf,
     view: FolderView,
+    /// Grouping, when it was set for this folder alone (`Settings::sort_scope`); `None` follows
+    /// the settings.
+    group: Option<bool>,
     /// Logical clock of the last use; the smallest is evicted first
     used: u64,
 }
@@ -234,11 +240,16 @@ impl FolderViews {
     /// Remember `view` for `path`; past the cap, the least recently used folder is forgotten.
     pub(crate) fn insert(&mut self, path: &Path, view: FolderView) {
         let used = self.tick();
+        let key = folder_key(path);
+        // The view mode and sort change often (Ctrl+Shift+1, a header click); the folder's own
+        // grouping is a separate choice and must survive those.
+        let group = self.slots.get(&key).and_then(|s| s.group);
         self.slots.insert(
-            folder_key(path),
+            key,
             Slot {
                 path: path.to_path_buf(),
                 view,
+                group,
                 used,
             },
         );
@@ -252,6 +263,19 @@ impl FolderViews {
                 break;
             };
             self.slots.remove(&oldest);
+        }
+    }
+
+    /// Whether grouping is on in `path` alone, when it was set for that folder.
+    pub(crate) fn group(&mut self, path: &Path) -> Option<bool> {
+        self.slots.get_mut(&folder_key(path)).and_then(|s| s.group)
+    }
+
+    /// Remembers grouping for `path` alone, or goes back to the settings with `None`. The folder
+    /// needs an entry already: its view is recorded as it is opened.
+    pub(crate) fn set_group(&mut self, path: &Path, group: Option<bool>) {
+        if let Some(slot) = self.slots.get_mut(&folder_key(path)) {
+            slot.group = group;
         }
     }
 
@@ -285,6 +309,7 @@ impl FolderViews {
                         .flatten()
                         .map(|k| StoredKey::from_key(*k))
                         .collect(),
+                    group_rows: s.group,
                 })
                 .collect(),
         }
@@ -305,6 +330,7 @@ impl FolderViews {
                     then: then_keys(folder.sort_by.column(), &folder.then_by),
                 },
             );
+            out.set_group(&folder.path, folder.group_rows);
         }
         out
     }
@@ -313,6 +339,7 @@ impl FolderViews {
     fn merge_newer(&mut self, newer: &Self) {
         for slot in newer.by_recency().into_iter().rev() {
             self.insert(&slot.path, slot.view);
+            self.set_group(&slot.path, slot.group);
         }
     }
 }
@@ -483,6 +510,22 @@ impl FolderViewStore {
     /// another tab picked a view.
     pub(crate) fn record(&mut self, path: &Path, view: FolderView, cx: &mut Context<Self>) {
         self.views.insert(path, view);
+        self.schedule_save(cx);
+    }
+
+    /// Grouping set for `path` alone, or `None` while it follows the settings.
+    pub(crate) fn group_of(&mut self, path: &Path) -> Option<bool> {
+        self.views.group(path)
+    }
+
+    /// Remembers grouping for `path` alone (`None`: follow the settings) and saves soon.
+    pub(crate) fn record_group(
+        &mut self,
+        path: &Path,
+        group: Option<bool>,
+        cx: &mut Context<Self>,
+    ) {
+        self.views.set_group(path, group);
         self.schedule_save(cx);
     }
 

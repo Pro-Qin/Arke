@@ -348,7 +348,135 @@ pub(crate) enum Material {
     MicaAlt,
     /// The desktop and the windows behind, blurred (`DWMSBT_TRANSIENTWINDOW`).
     Acrylic,
+    /// A blur without Mica's material: `ACCENT_ENABLE_ACRYLICBLURBEHIND` with the opacity's tint.
+    /// The only blur Windows 10 has, so it is also where Mica and Acrylic land there.
+    Blur,
     Solid,
+}
+
+/// How the window's four corners are drawn. Windows 11 rounds them through DWM; Windows 10 has
+/// no such preference, so the window is clipped to a rounded region instead.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum CornerStyle {
+    /// Whatever the system draws: rounded on Windows 11, square on Windows 10.
+    #[default]
+    System,
+    Square,
+    /// A radius in pixels at 100% scale (1..=16).
+    Rounded(u8),
+}
+
+impl CornerStyle {
+    /// The radius to draw at `scale`, or `None` for square corners.
+    pub(crate) fn radius(self, scale: f32) -> Option<u8> {
+        match self {
+            Self::System | Self::Square => None,
+            // A design value, so it grows with the interface scale like every other size.
+            Self::Rounded(px) => Some((f32::from(px) * scale).clamp(1., 16.).round() as u8),
+        }
+    }
+}
+
+/// The easing every animation uses. Bezier is stored as four thousandths (0..=1000), so the
+/// setting stays `Eq` and round-trips through JSON exactly.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum MotionCurve {
+    Linear,
+    #[default]
+    EaseOut,
+    EaseOutSoft,
+    Spring,
+    /// `cubic-bezier(x1, y1, x2, y2)`, each in thousandths.
+    Bezier([u16; 4]),
+}
+
+/// The color icons are drawn in. `Category` keeps the built-in color of each kind (folders,
+/// file types, places); the rest draw every icon in one color.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "String")]
+#[serde(into = "String")]
+pub(crate) enum IconTint {
+    #[default]
+    Category,
+    Accent,
+    Tint,
+    Paper,
+    Color(u32),
+}
+
+impl From<String> for IconTint {
+    fn from(text: String) -> Self {
+        match text.trim().to_ascii_lowercase().as_str() {
+            "accent" => Self::Accent,
+            "tint" => Self::Tint,
+            "paper" => Self::Paper,
+            other => Accent::parse_hex(other).map_or(Self::Category, Self::Color),
+        }
+    }
+}
+
+impl From<IconTint> for String {
+    fn from(tint: IconTint) -> Self {
+        match tint {
+            IconTint::Category => "category".into(),
+            IconTint::Accent => "accent".into(),
+            IconTint::Tint => "tint".into(),
+            IconTint::Paper => "paper".into(),
+            IconTint::Color(color) => Accent::hex(color).to_ascii_lowercase(),
+        }
+    }
+}
+
+/// One drive's own look: a tint, an icon file, or both. The key is the lowercase drive root
+/// (`"d:"`) or the UNC root, as `drive_key` builds it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct DriveLook {
+    pub(crate) key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) tint: Option<Tint>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) icon: Option<PathBuf>,
+}
+
+/// The key [`DriveLook`]s are stored by: `"d:"` for `D:\`; none for a path that isn't on a
+/// drive root.
+pub(crate) fn drive_key_of(path: &Path) -> Option<String> {
+    let text = path.to_string_lossy();
+    let mut chars = text.chars();
+    let letter = chars.next()?;
+    if letter.is_ascii_alphabetic() && chars.next() == Some(':') {
+        return Some(format!("{}:", letter.to_ascii_lowercase()));
+    }
+    None
+}
+
+/// Whether grouping and sorting apply everywhere or only in the folder they were set in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum SortScope {
+    #[default]
+    AllFolders,
+    ThisFolder,
+}
+
+/// 100 percent: the default for the opacity and speed settings.
+#[expect(
+    dead_code,
+    reason = "read by serde's `default = \"full\"` below, which rustc does not see as a use"
+)]
+const fn full() -> u8 {
+    100
+}
+
+/// 100 percent, for the settings whose value is a `u32`.
+#[expect(
+    dead_code,
+    reason = "read by serde's `default = \"full_u32\"` below, which rustc does not see as a use"
+)]
+const fn full_u32() -> u32 {
+    100
 }
 
 /// Where a new window opens when no path is given.
@@ -957,6 +1085,28 @@ pub(crate) struct Settings {
     pub(crate) background_image: Option<PathBuf>,
     /// Background image opacity in percent.
     pub(crate) background_opacity: u8,
+    /// How much of the window material shows through, in percent: 0 lets Windows' own blur
+    /// through at its thinnest, 100 keeps the frame and paper as they were.
+    #[serde(default = "full")]
+    pub(crate) material_opacity: u8,
+    /// How the window's four corners are drawn.
+    #[serde(default)]
+    pub(crate) corner: CornerStyle,
+    /// Animation speed in percent (10..=300); 100 is the built-in timing.
+    #[serde(default = "full_u32")]
+    pub(crate) motion_speed: u32,
+    /// The easing every animation uses.
+    #[serde(default)]
+    pub(crate) motion_curve: MotionCurve,
+    /// The color icons are drawn in.
+    #[serde(default)]
+    pub(crate) icon_tint: IconTint,
+    /// Per-drive tints and icons (see [`DriveLook`]).
+    #[serde(default)]
+    pub(crate) drive_looks: Vec<DriveLook>,
+    /// Grouping and sorting apply to every folder, or only to the one they were set in.
+    #[serde(default)]
+    pub(crate) sort_scope: SortScope,
     /// Interface scale in percent (80..=150), on top of the Windows DPI scale.
     pub(crate) ui_scale: u32,
     /// Dragged sidebar width at 100% scale; 0 is the default width.
@@ -1236,6 +1386,13 @@ impl Default for Settings {
             font: String::new(),
             background_image: None,
             background_opacity: 20,
+            material_opacity: 100,
+            corner: CornerStyle::System,
+            motion_speed: 100,
+            motion_curve: MotionCurve::EaseOut,
+            icon_tint: IconTint::Category,
+            drive_looks: Vec::new(),
+            sort_scope: SortScope::AllFolders,
             ui_scale: 100,
             sidebar_width: 0.,
             sidebar_split: 0.,
@@ -2930,7 +3087,9 @@ mod tests {
             let bytes = std::fs::read(&path).unwrap();
             let old: Look010 = serde_json::from_slice(&bytes).unwrap();
             let read_as_expected = match material {
-                Material::Mica | Material::Acrylic => matches!(old.material, Material010::Mica),
+                Material::Mica | Material::Acrylic | Material::Blur => {
+                    matches!(old.material, Material010::Mica)
+                }
                 Material::MicaAlt => matches!(old.material, Material010::MicaAlt),
                 Material::Solid => matches!(old.material, Material010::Solid),
             };

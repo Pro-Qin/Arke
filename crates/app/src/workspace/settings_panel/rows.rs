@@ -792,16 +792,18 @@ pub(crate) fn switch(
     switch_with(id, on, toggle, (true, false))
 }
 
-/// [`switch`] that Tab doesn't stop at and a click doesn't focus, for a flyout over the folder:
-/// the keys stay with the folder (the view options' tree switch). `claim`: read as focused, the
-/// flyout having the keyboard on it (#322).
-pub(crate) fn flyout_switch(
+/// [`flyout_switch`] whose flip is the caller's: the view options' grouping, which is the open
+/// folder's when that is what "this folder only" asks for (`explorer::flip_switch`).
+pub(crate) fn flyout_switch_here(
     id: &'static str,
     on: bool,
-    toggle: impl Fn(&mut Settings) + 'static,
+    flip: impl Fn(&mut App) + 'static,
     claim: bool,
 ) -> AnyElement {
-    switch_with(id, on, toggle, (false, claim))
+    crate::components::Switch::new(id, on)
+        .claim(claim)
+        .on_toggle(move |_, _, cx| flip(cx))
+        .into_any_element()
 }
 
 /// `stop`: a Tab stop; `claim`: read as focused (see [`flyout_switch`]).

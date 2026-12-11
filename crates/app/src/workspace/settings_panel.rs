@@ -61,7 +61,7 @@ mod tiles;
 
 use registry::{PAGES, PageDef};
 
-pub(crate) use rows::flyout_switch;
+pub(crate) use rows::flyout_switch_here;
 // The About page's removal card is the only user outside; it is Windows-only.
 #[cfg(windows)]
 pub(in crate::workspace) use rows::card;
@@ -251,15 +251,17 @@ pub(crate) struct SettingsPanel {
 }
 
 /// What a Browse button picks.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Browse {
     BackgroundImage,
     OpenWithProgram,
+    /// The icon file for one drive, by its `drive_looks` key (`"d:"`).
+    DriveIcon(String),
     ImportSettings,
 }
 
 impl Browse {
-    fn request(self, s: &Settings, downloads: Option<PathBuf>) -> crate::shell::PickRequest {
+    fn request(&self, s: &Settings, downloads: Option<PathBuf>) -> crate::shell::PickRequest {
         let (title, filter_name, patterns, folder) = match self {
             Self::BackgroundImage => (
                 t!("settings.background_pick_title"),
@@ -277,6 +279,12 @@ impl Browse {
                 None,
             ),
             // Exports land in Downloads, so start there.
+            Self::DriveIcon(_) => (
+                t!("settings.drive_icon_pick_title"),
+                t!("settings.filter_svg"),
+                "*.svg",
+                None,
+            ),
             Self::ImportSettings => (
                 t!("backup.pick_title"),
                 t!("backup.filter"),
@@ -455,7 +463,7 @@ impl Workspace {
         match event {
             SettingsEvent::Close => self.close_settings(&CloseSettings, window, cx),
             SettingsEvent::Reveal(path) => self.reveal_in_tab(path, window, cx),
-            SettingsEvent::Browse(what) => self.browse(*what, window, cx),
+            SettingsEvent::Browse(what) => self.browse(what.clone(), window, cx),
             SettingsEvent::WhatsNew(mode) => self.open_whats_new(mode.clone(), window, cx),
             SettingsEvent::Export => self.export_settings(cx),
             SettingsEvent::Report(action) => self.report(*action, cx),
@@ -508,6 +516,16 @@ impl Workspace {
             Browse::OpenWithProgram => set(cx, |s| {
                 if !s.open_with_extra.contains(&path) {
                     s.open_with_extra.push(path);
+                }
+            }),
+            Browse::DriveIcon(key) => set(cx, |s| {
+                match s.drive_looks.iter_mut().find(|look| look.key == key) {
+                    Some(look) => look.icon = Some(path),
+                    None => s.drive_looks.push(crate::settings::DriveLook {
+                        key,
+                        tint: None,
+                        icon: Some(path),
+                    }),
                 }
             }),
             // Imported even if the page closed meanwhile; only its note then goes nowhere.

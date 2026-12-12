@@ -857,7 +857,7 @@ impl Sidebar {
                         .flex_none()
                         .object_fit(gpui::ObjectFit::Contain)
                         .into_any_element(),
-                    None => crate::assets::tinted(
+                    None => crate::assets::tinted_in(
                         kf_icon,
                         theme::icon(),
                         if here {
@@ -865,6 +865,10 @@ impl Sidebar {
                         } else {
                             theme::text_muted()
                         },
+                        crate::assets::drive_paint(
+                            &path,
+                            &crate::settings::SettingsStore::global(cx).read(cx).settings,
+                        ),
                     )
                     .into_any_element(),
                 };

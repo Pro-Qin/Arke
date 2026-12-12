@@ -94,14 +94,22 @@ impl Render for Workspace {
         // nothing of it is built otherwise.
         let editor = self.render_layout_editor(window, cx);
         let root = div().id("workspace").key_context("Workspace");
+        // The window edge is drawn here rather than by the system, which is what makes the
+        // corners smooth; what lies outside the radius is a transparent pixel, so the desktop
+        // shows through instead of a square of window fill. A maximised window has no free
+        // corners and goes square.
+        let radius = theme::window_radius();
         // Where no place under the pointer takes a drop, the drag card and the cursor of a drag
         // from another program say so.
-        crate::explorer::report_nothing(root, crate::explorer::drop_policy::Target::Nothing)
+        let body = crate::explorer::report_nothing(root, crate::explorer::drop_policy::Target::Nothing)
             .relative()
             .size_full()
             .flex()
             .flex_col()
             .bg(theme::frame())
+            .when(!window.is_maximized() && radius > px(0.), |this| {
+                this.rounded(radius).overflow_hidden()
+            })
             .text_color(theme::text())
             .ui_font()
             .text_size(theme::fs_14())
@@ -343,8 +351,23 @@ impl Render for Workspace {
             )
             .children(crate::frame_probe::marker())
             // Last, so it is what a screen reader finds at the window's bottom edge.
-            .children(self.render_status_line(cx))
+            .children(self.render_status_line(cx));
+        inset_edge(body)
     }
+}
+
+/// Steps the window's drawn edge in from the window itself by the same margin on every side.
+///
+/// The system leaves its resize frame along the window's left, right and bottom but not its top,
+/// so an edge drawn on the client area alone sits flush with the top of the window and stands off
+/// the other three by the frame: the two top corners then read as tighter than the bottom ones.
+fn inset_edge(body: impl IntoElement) -> AnyElement {
+    let inset = theme::window_inset();
+    div()
+        .size_full()
+        .when(inset > px(0.), |this| this.pt(inset))
+        .child(body)
+        .into_any_element()
 }
 
 /// How far the window's status bar reaches past the window's left, right and bottom edges, into

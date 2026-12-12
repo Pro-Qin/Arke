@@ -499,6 +499,50 @@ scaled!(r_8, 8.);
 scaled!(r_12, 12.);
 /// Pills, progress bars.
 pub const R_FULL: Pixels = px(999.);
+
+/// The radius of the window edge itself at the current scale; 0 is square (see
+/// [`set_window_radius`]).
+static WINDOW_RADIUS: AtomicU32 = AtomicU32::new(0);
+
+/// The radius the window edge is drawn at (see [`set_window_radius`]). A maximised
+/// window has no free corners, so the drawer squares it off and the setting stays as it is.
+pub fn window_radius() -> Pixels {
+    px(WINDOW_RADIUS.load(Ordering::Relaxed) as f32)
+}
+
+/// Sets the radius, in pixels, that the window edge is drawn at; 0 is square. The windows draw
+/// it themselves rather than being clipped by the system, which is what makes the corners
+/// anti-aliased. Returns whether it changed.
+pub fn set_window_radius(radius: u8) -> bool {
+    if WINDOW_RADIUS.swap(u32::from(radius), Ordering::Relaxed) == u32::from(radius) {
+        return false;
+    }
+    LOOK.fetch_add(1, Ordering::Relaxed);
+    true
+}
+
+/// The margin the client area keeps from the window edge on the sides the system draws its
+/// resize frame along (see [`set_window_inset`]); 0 where it covers the window.
+static WINDOW_INSET: AtomicU32 = AtomicU32::new(0);
+
+/// The margin the client area keeps from the window edge (see [`set_window_inset`]).
+pub fn window_inset() -> Pixels {
+    px(WINDOW_INSET.load(Ordering::Relaxed) as f32)
+}
+
+/// Sets that margin. A window that draws its own edge has to inset it by the same amount all
+/// round: the system leaves its resize frame along the left, right and bottom, so an edge drawn
+/// on the client area alone sits flush with the top of the window and stands off the other three
+/// by the frame, and the two top corners then read as tighter than the bottom ones. Returns
+/// whether it changed.
+pub fn set_window_inset(inset: u8) -> bool {
+    if WINDOW_INSET.swap(u32::from(inset), Ordering::Relaxed) == u32::from(inset) {
+        return false;
+    }
+    LOOK.fetch_add(1, Ordering::Relaxed);
+    true
+}
+
 /// Line height (relative to the font size) for text in a box shorter than the default line
 /// (1.618): the rename box in a compact row. Still above the UI fonts' ascent plus descent
 /// (about 1.33 for Segoe UI and the CJK fallbacks), so nothing is cut off.
@@ -2041,6 +2085,12 @@ fn icon_override() -> Option<Rgba> {
     }
 }
 
+/// A place icon in a color of its own: the line, and the soft fill drawn under it. The same
+/// shape as [`place_tint`], for a color that comes from the settings rather than the icon.
+pub fn place_tint_of(color: Rgba) -> (Rgba, Rgba) {
+    (color, alpha(color, if is_dark() { 0.24 } else { 0.18 }))
+}
+
 /// A place's icon color: the line, and the soft fill drawn under it.
 pub fn place_tint(icon: Icon) -> Option<(Rgba, Rgba)> {
     if let Some(color) = icon_override()
@@ -2235,6 +2285,16 @@ mod tests {
         assert_eq!(r_12() - menu_inset(), r_8());
         assert_eq!(s_8() + dialog_gap(), dialog_pad());
         assert!(dialog_w() < dialog_w_wide());
+    }
+
+    /// A drive icon in a color of its own takes that color for the line, with a soft fill under
+    /// it: the two layers plus the color are what make the setting visible at all.
+    #[test]
+    fn place_tint_of_keeps_the_color_and_softens_the_fill() {
+        let color = hex(0xcc3344);
+        let (line, fill) = place_tint_of(color);
+        assert_eq!(line, color);
+        assert!(fill.a > 0. && fill.a < 0.3, "{}", fill.a);
     }
 
     /// Colored place icons read as graphics (3:1) on the sidebar and the paper in both themes,

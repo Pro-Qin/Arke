@@ -333,10 +333,74 @@ const ACCENT_DISABLED: u32 = 0;
 const ACCENT_ENABLE_BLURBEHIND: u32 = 3;
 const ACCENT_ENABLE_ACRYLICBLURBEHIND: u32 = 4;
 
+/// How the accent policy draws the window's backdrop: Windows 10's only path, and the
+/// fallback on Windows 11 before 22H2.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+enum Accent {
+    /// No accent policy: the window draws its own colors.
+    None,
+    /// Plain blur behind. The cheapest of the three: a moved window only re-blurs.
+    Blur,
+    /// Acrylic: a noise layer over the blur. On Windows 10 a moved window re-composites it
+    /// every frame, so it is kept for the material that asks for it by name.
+    Acrylic,
+}
+
+impl Accent {
+    const fn state(self) -> u32 {
+        match self {
+            Self::None => ACCENT_DISABLED,
+            Self::Blur => ACCENT_ENABLE_BLURBEHIND,
+            Self::Acrylic => ACCENT_ENABLE_ACRYLICBLURBEHIND,
+        }
+    }
+}
+
+/// What a window was last told its backdrop is: a DWM material, or an accent state and the
+/// alpha over it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Applied {
+    Dwm(u32),
+    Accent(Accent, u8),
+}
+
+/// Slots of the cache below, picked from the window handle.
+const SLOTS: usize = 8;
+/// The window each slot holds; 0 is empty.
+static SLOT_WINDOW: [AtomicUsize; SLOTS] = [const { AtomicUsize::new(0) }; SLOTS];
+/// That window's backdrop, packed by [`pack`].
+static SLOT_APPLIED: [AtomicU32; SLOTS] = [const { AtomicU32::new(0) }; SLOTS];
+
+const fn pack(applied: Applied) -> u32 {
+    match applied {
+        Applied::Dwm(value) => 1 | ((value & 0xff) << 2),
+        Applied::Accent(accent, alpha) => 2 | ((accent as u32) << 2) | ((alpha as u32) << 4),
+    }
+}
+
+const fn unpack(packed: u32) -> Applied {
+    match packed & 3 {
+        1 => Applied::Dwm((packed >> 2) & 0xff),
+        2 => Applied::Accent(
+            match (packed >> 2) & 3 {
+                1 => Accent::Blur,
+                2 => Accent::Acrylic,
+                _ => Accent::None,
+            },
+            ((packed >> 4) & 0xff) as u8,
+        ),
+        // Slots are only written with a real backdrop; anything else is stale.
+        _ => Applied::Dwm(DWMSBT_NONE),
+    }
+}
+
 /// The first Windows 11 build with `DWMWA_SYSTEMBACKDROP_TYPE`.
 const BUILD_BACKDROP: u32 = 22621;
 /// The first Windows 11 build at all (its rounded corners and blur); below it, Windows 10.
 const BUILD_WINDOWS_11: u32 = 22000;
+
+use core::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 
 #[repr(C)]
 struct WindowCompositionAttributeData {
@@ -360,39 +424,126 @@ struct AccentPolicy {
 pub fn set_backdrop(window: WindowRef, backdrop: Backdrop, alpha: u8) {
     let build = windows_version().map_or(0, |(_, _, build)| build);
     let hwnd = window.raw();
-    // Whatever happens next, drop the previous composition state first: leaving an acrylic
-    // blur under a DWM material tints it twice.
-    compose(hwnd, None, ACCENT_DISABLED);
-    match backdrop {
-        Backdrop::Solid => dwm_backdrop(hwnd, DWMSBT_NONE),
-        Backdrop::Mica { alt } if build >= BUILD_BACKDROP => dwm_backdrop(
-            hwnd,
-            if alt {
-                DWMSBT_TABBEDWINDOW
-            } else {
-                DWMSBT_MAINWINDOW
-            },
-        ),
-        Backdrop::Acrylic if build >= BUILD_BACKDROP => {
-            dwm_backdrop(hwnd, DWMSBT_TRANSIENTWINDOW);
+    let wanted = wanted_backdrop(backdrop, build, alpha);
+    let slot = (hwnd as usize >> 4) % SLOTS;
+    let same_window = SLOT_WINDOW[slot].load(Ordering::Relaxed) == hwnd as usize;
+    let previous = same_window.then(|| unpack(SLOT_APPLIED[slot].load(Ordering::Relaxed)));
+    if previous == Some(wanted) {
+        // The common case: every theme apply asks for the same material again. Repeating the
+        // Win32 calls would repaint the window, which the eye sees as the backdrop flashing.
+        return;
+    }
+    SLOT_WINDOW[slot].store(hwnd as usize, Ordering::Relaxed);
+    SLOT_APPLIED[slot].store(pack(wanted), Ordering::Relaxed);
+    // Within one family the call replaces what is there; across families the other one has to
+    // go first, or the two materials stack.
+    let reset = previous.is_none_or(|prev| {
+        matches!(
+            (prev, wanted),
+            (Applied::Dwm(_), Applied::Accent(..)) | (Applied::Accent(..), Applied::Dwm(_))
+        )
+    });
+    match wanted {
+        Applied::Dwm(value) => {
+            if reset {
+                // Leaving an acrylic blur under a DWM material tints it twice.
+                compose(hwnd, None, ACCENT_DISABLED);
+            }
+            dwm_backdrop(hwnd, value);
         }
-        // Windows 10, and Windows 11 before 22H2: the blur is all there is.
-        Backdrop::Mica { .. } | Backdrop::Acrylic | Backdrop::Blur => blur(hwnd, build, alpha),
+        Applied::Accent(accent, alpha) => {
+            if reset {
+                // The other way round: a DWM material left on would sit under the accent.
+                dwm_backdrop(hwnd, DWMSBT_NONE);
+            }
+            compose(hwnd, Some((0, 0, 0, alpha)), accent.state());
+        }
     }
 }
 
-/// The blur behind the window: acrylic on Windows 10 1809+ (it takes a color and an alpha),
-/// plain blur-behind on anything older.
-fn blur(hwnd: isize, build: u32, alpha: u8) {
+/// What `backdrop` comes to on this Windows build.
+fn wanted_backdrop(backdrop: Backdrop, build: u32, alpha: u8) -> Applied {
     // 0 hides the material altogether, so 1 is the thinnest that still shows.
     let alpha = alpha.max(1);
-    let color = (0, 0, 0, alpha);
-    let state = if build >= 17763 {
-        ACCENT_ENABLE_ACRYLICBLURBEHIND
-    } else {
-        ACCENT_ENABLE_BLURBEHIND
+    match backdrop {
+        Backdrop::Solid => Applied::Dwm(DWMSBT_NONE),
+        Backdrop::Mica { alt } if build >= BUILD_BACKDROP => Applied::Dwm(if alt {
+            DWMSBT_TABBEDWINDOW
+        } else {
+            DWMSBT_MAINWINDOW
+        }),
+        Backdrop::Acrylic if build >= BUILD_BACKDROP => Applied::Dwm(DWMSBT_TRANSIENTWINDOW),
+        // Windows 10, and Windows 11 before 22H2: the accent policy is all there is. Blur keeps
+        // the plain blur-behind, which a moved window does not re-composite; only Acrylic, the
+        // material asked for by name, takes the acrylic accent (Windows 10 1809+).
+        // Windows 10 has no Mica either; what the user asked for there is a blurred window, and
+        // the acrylic accent re-composites the whole backdrop on every move, so a dragged window
+        // stutters. Blur is the plain blur-behind, which a move does not redraw.
+        Backdrop::Blur | Backdrop::Mica { .. } => Applied::Accent(Accent::Blur, alpha),
+        Backdrop::Acrylic => Applied::Accent(
+            if build >= 17763 {
+                Accent::Acrylic
+            } else {
+                Accent::Blur
+            },
+            alpha,
+        ),
+    }
+}
+
+#[cfg(test)]
+mod backdrop_tests {
+    use super::{
+        Accent, Applied, Backdrop, DWMSBT_MAINWINDOW, DWMSBT_NONE, DWMSBT_TABBEDWINDOW,
+        DWMSBT_TRANSIENTWINDOW, pack, unpack, wanted_backdrop,
     };
-    compose(hwnd, Some(color), state);
+
+    /// Windows 10 draws the accent policy, and Blur is the plain one there: acrylic
+    /// re-composites on every window move, so only Acrylic itself asks for it.
+    #[test]
+    fn windows_10_blur_stays_the_plain_blur() {
+        let build = 19045;
+        let blur = wanted_backdrop(Backdrop::Blur, build, 255);
+        assert_eq!(blur, Applied::Accent(Accent::Blur, 255));
+        let acrylic = wanted_backdrop(Backdrop::Acrylic, build, 128);
+        assert_eq!(acrylic, Applied::Accent(Accent::Acrylic, 128));
+        // Mica has no system material there; the blur it stands for is the plain blur-behind,
+        // which keeps a dragged window from re-compositing on every frame.
+        let mica = wanted_backdrop(Backdrop::Mica { alt: true }, build, 200);
+        assert_eq!(mica, Applied::Accent(Accent::Blur, 200));
+    }
+
+    /// Windows 11 22H2 draws Mica and Acrylic itself, and an alpha of 0 is raised to 1: 0 would
+    /// hide the material altogether.
+    #[test]
+    fn windows_11_22h2_uses_the_dwm_materials() {
+        let build = 22631;
+        let mica = wanted_backdrop(Backdrop::Mica { alt: false }, build, 255);
+        assert_eq!(mica, Applied::Dwm(DWMSBT_MAINWINDOW));
+        let alt = wanted_backdrop(Backdrop::Mica { alt: true }, build, 255);
+        assert_eq!(alt, Applied::Dwm(DWMSBT_TABBEDWINDOW));
+        let acrylic = wanted_backdrop(Backdrop::Acrylic, build, 255);
+        assert_eq!(acrylic, Applied::Dwm(DWMSBT_TRANSIENTWINDOW));
+        let solid = wanted_backdrop(Backdrop::Solid, build, 255);
+        assert_eq!(solid, Applied::Dwm(DWMSBT_NONE));
+        let thinnest = wanted_backdrop(Backdrop::Blur, build, 0);
+        assert_eq!(thinnest, Applied::Accent(Accent::Blur, 1));
+    }
+
+    /// The cache's packing round-trips: a wrong unpack would leave a window on a material it no
+    /// longer has, or ask for one it already shows on every theme apply.
+    #[test]
+    fn packed_backdrops_come_back_unchanged() {
+        for applied in [
+            Applied::Dwm(DWMSBT_NONE),
+            Applied::Dwm(DWMSBT_TABBEDWINDOW),
+            Applied::Accent(Accent::None, 1),
+            Applied::Accent(Accent::Blur, 255),
+            Applied::Accent(Accent::Acrylic, 7),
+        ] {
+            assert_eq!(unpack(pack(applied)), applied);
+        }
+    }
 }
 
 fn dwm_backdrop(hwnd: isize, value: u32) {
@@ -466,54 +617,63 @@ fn compose(hwnd: isize, color: Option<(u8, u8, u8, u8)>, state: u32) {
     let _ = unsafe { set(HWND(hwnd as *mut _), &raw mut data) };
 }
 
-/// Rounds the window's four corners. `radius` is `None` for square corners. Windows 11 draws
-/// them through DWM (`DWMWCP_ROUND`: its own 8 px, not the radius asked for); Windows 10 has no
-/// such preference, so the window is clipped to a rounded region instead, at `scale`.
-pub fn set_window_corner(window: WindowRef, radius: Option<u8>, scale: f32) {
-    use windows::Win32::Foundation::HWND;
-    use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, SetWindowRgn};
-    use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
-    let hwnd = window.raw();
-    let build = windows_version().map_or(0, |(_, _, build)| build);
-    if build >= BUILD_WINDOWS_11 {
-        let preference = if radius.is_some() {
-            DWMWCP_ROUND
-        } else {
-            DWMWCP_DONOTROUND
-        };
-        dwm_attribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, preference);
+/// Tells DWM what to do about the window's four corners. `None` leaves them to the system
+/// (`DWMWCP_ROUND` on Windows 11: DWM's own 8 px, not a radius this could mirror); `Some(_)`
+/// hands them to the window, which draws its own radius, so DWM has to stop drawing or the two
+/// roundings fight over the same edge. Windows 10 has no such preference: there the window
+/// always draws its own corners, with the anti-aliasing that clipping to a region never had.
+pub fn set_window_corner(window: WindowRef, radius: Option<u8>) {
+    if !windows_11() {
         return;
     }
-    let Some(radius) = radius else {
-        // SAFETY: a null region restores the whole window; hwnd is Arke's own.
-        let _ = unsafe { SetWindowRgn(HWND(hwnd as *mut _), None, true) };
-        return;
+    let preference = match radius {
+        None => DWMWCP_ROUND,
+        Some(_) => DWMWCP_DONOTROUND,
     };
-    let mut client = windows::Win32::Foundation::RECT::default();
-    // SAFETY: client is a valid out param for the window's own rectangle.
-    if unsafe { GetClientRect(HWND(hwnd as *mut _), &raw mut client) }.is_err() {
-        return;
+    dwm_attribute(window.raw(), DWMWA_WINDOW_CORNER_PREFERENCE, preference);
+}
+
+/// Stops DWM drawing the window's frame, or lets it draw one again.
+///
+/// The frame is the 1 px highlight along the top edge and the resize border along the other
+/// three that DWM paints over a window's edges. A window that draws its own perimeter has to
+/// lose it: the highlight is pure white on Windows 10 whatever the frame's theme, and the
+/// border it sits on is the one thing that shows outside a radius drawn in the client area.
+/// A window that leaves its corners to the system keeps both, so that they meet its rounding.
+pub fn set_window_frame_hidden(window: WindowRef, hidden: bool) {
+    use windows::Win32::Graphics::Dwm::DWMWA_NCRENDERING_POLICY;
+    // DWMNCRP_DISABLED (1) or DWMNCRP_USEWINDOWSTYLE (0): the default this restores.
+    let policy = u32::from(hidden);
+    dwm_attribute(window.raw(), DWMWA_NCRENDERING_POLICY.0, policy);
+}
+
+/// How far the client area sits inside the window along the left, right and bottom: the resize
+/// frame the system draws there, and not along the top. Zero where the window has no such frame.
+pub fn window_frame_inset(window: WindowRef) -> u8 {
+    use windows::Win32::Foundation::{HWND, POINT, RECT};
+    use windows::Win32::Graphics::Gdi::ClientToScreen;
+    use windows::Win32::UI::WindowsAndMessaging::{GetClientRect, GetWindowRect};
+    let hwnd = HWND(window.raw() as *mut _);
+    let mut client = RECT::default();
+    let mut whole = RECT::default();
+    // SAFETY: hwnd is Arke's own live window; client is a valid out pointer of the right size.
+    let no_client = unsafe { GetClientRect(hwnd, &raw mut client) }.is_err();
+    // SAFETY: the same window; whole is a valid out pointer of the right size.
+    let no_whole = unsafe { GetWindowRect(hwnd, &raw mut whole) }.is_err();
+    if no_client || no_whole {
+        return 0;
     }
-    let round = (f32::from(radius) * scale).round().max(1.) as i32;
-    // Even corners round evenly: an odd diameter would leave a pixel step on one side.
-    let diameter = round * 2;
-    // SAFETY: the ellipses are inside the region's width and height (a zero-size one fails and
-    // is skipped); the region is handed to the window, which owns it afterwards.
-    let region = unsafe {
-        CreateRoundRectRgn(
-            0,
-            0,
-            client.right + 1,
-            client.bottom + 1,
-            diameter,
-            diameter,
-        )
-    };
-    if region.is_invalid() {
-        return;
+    let mut origin = POINT { x: 0, y: 0 };
+    // SAFETY: hwnd is Arke's own live window; origin is a valid in-out point.
+    if !unsafe { ClientToScreen(hwnd, &raw mut origin) }.as_bool() {
+        return 0;
     }
-    // SAFETY: region is a live GDI region; the window takes ownership of it.
-    let _ = unsafe { SetWindowRgn(HWND(hwnd as *mut _), Some(region), true) };
+    u8::try_from((origin.x - whole.left).max(0)).unwrap_or(0)
+}
+
+/// Whether this is Windows 11 or later: its rounded corners, and the DWM materials.
+pub fn windows_11() -> bool {
+    windows_version().is_some_and(|(_, _, build)| build >= BUILD_WINDOWS_11)
 }
 /// Windows version (major, minor, build). RtlGetVersion ignores the compatibility manifest.
 pub fn windows_version() -> Option<(u32, u32, u32)> {

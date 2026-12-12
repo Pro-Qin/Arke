@@ -110,7 +110,7 @@ pub(super) fn material_shown(_: &Page<'_>) -> bool {
 /// line under it (`registry.rs`).
 pub(super) fn material(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
     card(
-        Icon::Window,
+        Icon::Material,
         t!("settings.backdrop"),
         Some(t!("settings.backdrop_desc")),
         choice(
@@ -148,7 +148,7 @@ pub(super) fn tint(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
 /// How much of the window material shows through (0 to 100 %).
 pub(super) fn material_opacity(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
     card(
-        Icon::Window,
+        Icon::Opacity,
         t!("settings.material_opacity"),
         Some(t!("settings.material_opacity_desc")),
         percent_slider(
@@ -167,10 +167,17 @@ fn set_material_opacity(value: u8, cx: &mut App) {
     }
 }
 
-/// The window's four corners (Windows 10 rounds them by clipping the window).
+/// Whether the corner setting is shown. It always is: Windows 11 has a corner preference of its
+/// own, and the window draws its own radius on Windows 10 as well — with the anti-aliasing that
+/// clipping the window to a region never had.
+pub(super) fn corner_shown(_: &Page<'_>) -> bool {
+    true
+}
+
+/// The window's four corners (see [`corner_shown`]).
 pub(super) fn corner(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
     card(
-        Icon::Window,
+        Icon::Corner,
         t!("settings.corner"),
         Some(t!("settings.corner_desc")),
         choice(
@@ -208,7 +215,7 @@ pub(super) fn corner_options(current: CornerStyle) -> Vec<(CornerStyle, Cow<'sta
 /// The color every icon is drawn in.
 pub(super) fn icon_tint(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
     card(
-        Icon::Window,
+        Icon::Palette,
         t!("settings.icon_tint"),
         Some(t!("settings.icon_tint_desc")),
         choice(
@@ -386,7 +393,7 @@ pub(super) fn drive_colors(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Any
         div().flex().flex_col().children(rows).into_any_element()
     };
     card(
-        Icon::Window,
+        Icon::Palette,
         t!("settings.drive_colors"),
         Some(t!("settings.drive_colors_desc")),
         body,
@@ -396,7 +403,7 @@ pub(super) fn drive_colors(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Any
 /// How fast animations run.
 pub(super) fn motion_speed(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
     card(
-        Icon::Window,
+        Icon::Speed,
         t!("settings.motion_speed"),
         Some(t!("settings.motion_speed_desc")),
         choice(
@@ -425,7 +432,7 @@ pub(super) fn motion_speed_options(current: u32) -> Vec<(u32, Cow<'static, str>)
 /// The easing every entrance uses.
 pub(super) fn motion_curve(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
     card(
-        Icon::Window,
+        Icon::Curve,
         t!("settings.motion_curve"),
         Some(t!("settings.motion_curve_desc")),
         choice(

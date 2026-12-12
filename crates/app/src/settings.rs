@@ -354,8 +354,9 @@ pub(crate) enum Material {
     Solid,
 }
 
-/// How the window's four corners are drawn. Windows 11 rounds them through DWM; Windows 10 has
-/// no such preference, so the window is clipped to a rounded region instead.
+/// How the window's four corners are drawn. `System` leaves them to Windows — its own rounding on
+/// Windows 11, square on Windows 10 — and every other choice is a radius the window draws itself,
+/// which is what makes it anti-aliased on both.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum CornerStyle {

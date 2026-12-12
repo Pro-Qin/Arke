@@ -512,6 +512,10 @@ impl Render for Properties {
             .flex()
             .flex_col()
             .bg(theme::frame())
+            // The window edge, the same one the workspace draws (see `workspace::render`).
+            .when(!window.is_maximized() && theme::window_radius() > px(0.), |this| {
+                this.rounded(theme::window_radius()).overflow_hidden()
+            })
             .ui_font()
             .text_size(theme::fs_13())
             .text_color(theme::text())

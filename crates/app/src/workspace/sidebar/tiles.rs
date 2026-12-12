@@ -196,7 +196,7 @@ impl Sidebar {
                 .flex_none()
                 .object_fit(gpui::ObjectFit::Contain)
                 .into_any_element(),
-            None => crate::assets::tinted(
+            None => crate::assets::tinted_in(
                 icon,
                 tile_icon_size(large),
                 if here {
@@ -204,6 +204,10 @@ impl Sidebar {
                 } else {
                     theme::text_muted()
                 },
+                crate::assets::drive_paint(
+                    path,
+                    &crate::settings::SettingsStore::global(cx).read(cx).settings,
+                ),
             ),
         };
         let open = path.to_path_buf();

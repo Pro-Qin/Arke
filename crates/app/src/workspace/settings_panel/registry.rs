@@ -647,6 +647,7 @@ pub(super) static ROWS: &[Row] = &[
         appearance::corner,
     )
     .words(&["corner", "corners", "rounded", "radius", "square"])
+    .when(appearance::corner_shown)
     .holds(plain!(corner, |s| label_of(
         &appearance::corner_options(s.corner),
         &s.corner

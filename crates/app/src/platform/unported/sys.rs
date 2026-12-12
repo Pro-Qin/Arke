@@ -207,7 +207,20 @@ pub(crate) enum Backdrop {
 pub(crate) fn set_backdrop(_window: WindowRef, _backdrop: Backdrop, _alpha: u8) {}
 
 /// Rounds the window's corners: the system draws them here.
-pub(crate) fn set_window_corner(_window: WindowRef, _radius: Option<u8>, _scale: f32) {}
+pub(crate) fn set_window_corner(_window: WindowRef, _radius: Option<u8>) {}
+
+/// Hides the frame around the window: the system draws it here.
+pub(crate) fn set_window_frame_hidden(_window: WindowRef, _hidden: bool) {}
+
+/// How far the client area sits inside the window: nowhere here.
+pub(crate) fn window_frame_inset(_window: WindowRef) -> u8 {
+    0
+}
+
+/// Whether this is Windows 11 or later: nothing here is.
+pub(crate) fn windows_11() -> bool {
+    false
+}
 
 /// Whether the system draws Mica behind windows: not here.
 pub(crate) fn supports_mica() -> bool {

@@ -295,9 +295,9 @@ settings.corner:
   zh-TW: "視窗圓角"
 
 settings.corner_desc:
-  en: "Rounded or square. Windows 11 draws them; Windows 10 clips the window to a rounded shape."
-  zh-CN: "圆角或直角。Windows 11 由系统绘制；Windows 10 通过裁剪窗口实现。"
-  zh-TW: "圓角或直角。Windows 11 由系統繪製；Windows 10 透過裁剪視窗實現。"
+  en: "Rounded or square. The window draws its own corners, so they are smooth on Windows 11 and 10 alike; a maximised window is always square."
+  zh-CN: "圆角或直角。窗口自己绘制圆角，所以在 Windows 11 和 10 上都是平滑的；最大化时自动变直角。"
+  zh-TW: "圓角或直角。視窗自己繪製圓角，所以在 Windows 11 和 10 上都是平滑的；最大化時自動變直角。"
 
 settings.icon_tint:
   en: "Icon color"

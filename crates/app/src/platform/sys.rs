@@ -69,16 +69,16 @@ pub(crate) use super::port::sys::keyboard_cues_always;
 #[cfg(not(windows))]
 pub(crate) use super::port::sys::{
     Backdrop, double_click_time, mouse_hover_time, pointer_is_touch_or_pen, refresh_ui_settings,
-    set_backdrop, set_dark_frame, set_window_corner, supports_mica, sync_ui_settings,
-    system_accent,
+    set_backdrop, set_dark_frame, set_window_corner, set_window_frame_hidden, supports_mica,
+    sync_ui_settings, system_accent, window_frame_inset, windows_11,
 };
 #[cfg(windows)]
 pub(crate) use super::windows::menu::keyboard_cues_always;
 #[cfg(windows)]
 pub(crate) use super::windows::{
     Backdrop, double_click_time, mouse_hover_time, pointer_is_touch_or_pen, refresh_ui_settings,
-    set_backdrop, set_dark_frame, set_window_corner, supports_mica, sync_ui_settings,
-    system_accent,
+    set_backdrop, set_dark_frame, set_window_corner, set_window_frame_hidden, supports_mica,
+    sync_ui_settings, system_accent, window_frame_inset,
 };
 
 // Arke's own windows

@@ -3,7 +3,7 @@
 
 use arke_core::filetype::FileKind;
 pub(crate) use arke_ui::assets::{Assets, Icon, RING_TRACK, ring_arc};
-use gpui::{AnyElement, Hsla, IntoElement, ParentElement, Pixels, Styled, div, svg};
+use gpui::{AnyElement, Hsla, IntoElement, ParentElement, Pixels, Rgba, Styled, div, svg};
 
 use crate::theme;
 
@@ -17,6 +17,44 @@ pub(crate) struct DrivePaint {
     pub(crate) tint: Option<Hsla>,
     /// An icon file to draw instead of the built-in glyph.
     pub(crate) icon: Option<std::path::PathBuf>,
+}
+
+/// Whether `path` is a drive's own root (the `C:` of a drive, plugged in or not) and not
+/// something that merely lives on that drive.
+fn is_drive_root(path: &std::path::Path) -> bool {
+    let mut parts = path.components();
+    if !matches!(parts.next(), Some(std::path::Component::Prefix(_))) {
+        return false;
+    }
+    match parts.next() {
+        Some(std::path::Component::RootDir) | None => parts.next().is_none(),
+        _ => false,
+    }
+}
+
+/// What a drive has of its own in Settings (`drive_looks`), if anything: its icon's color, a
+/// file to draw instead of the built-in glyph, or both. Every place a drive is drawn (the tree,
+/// the sidebar's tiles) asks for it, so the setting reaches all of them.
+pub(crate) fn drive_paint(
+    path: &std::path::Path,
+    settings: &crate::settings::Settings,
+) -> Option<DrivePaint> {
+    // A drive's color is for the drive itself: the root wears it, a folder that simply lives on
+    // that drive keeps the icon and color it would have anyway.
+    if !is_drive_root(path) {
+        return None;
+    }
+    let key = crate::settings::drive_key_of(path)?;
+    let look = settings.drive_looks.iter().find(|look| look.key == key)?;
+    let tint = match look.tint {
+        Some(crate::settings::Tint::Color(color)) => Some(theme::accent_preview(color).into()),
+        Some(crate::settings::Tint::Accent) => Some(theme::accent_default().into()),
+        _ => None,
+    };
+    (tint.is_some() || look.icon.is_some()).then(|| DrivePaint {
+        tint,
+        icon: look.icon.clone(),
+    })
 }
 
 /// [`tinted`] for a place on a drive: what that drive was given wins over the icon it would be
@@ -40,15 +78,33 @@ pub(crate) fn tinted_in(
             .into_any_element(),
         Some(DrivePaint {
             tint: Some(tint), ..
-        }) => tinted(icon, size, tint),
+        }) => match icon.tint_layer() {
+            // The icon is drawn in two layers, both from the built-in blue; a drive's own
+            // color has to replace both, which `tinted` does not do (it keeps the fill it
+            // worked out for the icon, so the icon stayed its default blue).
+            Some(under) => {
+                let (line, fill) = theme::place_tint_of(Rgba::from(tint));
+                layered(icon, size, under, line.into(), fill.into())
+            }
+            None => plain(icon, size, tint),
+        },
         _ => tinted(icon, size, color),
     }
 }
 
 pub(crate) fn tinted(icon: Icon, size: Pixels, color: impl Into<Hsla>) -> AnyElement {
+    let color = color.into();
     if icon == Icon::Folder {
         return crate::explorer::kind_icon(FileKind::Folder, size);
     }
+    match (theme::place_tint(icon), icon.tint_layer()) {
+        (Some((line, fill)), Some(under)) => layered(icon, size, under, line.into(), fill.into()),
+        _ => plain(icon, size, color),
+    }
+}
+
+/// The icon drawn twice: `under` in `fill`, the icon itself in `line`.
+fn layered(icon: Icon, size: Pixels, under: Icon, line: Hsla, fill: Hsla) -> AnyElement {
     let layer = |icon: Icon, color: Hsla| {
         svg()
             .absolute()
@@ -58,19 +114,40 @@ pub(crate) fn tinted(icon: Icon, size: Pixels, color: impl Into<Hsla>) -> AnyEle
             .path(icon.path())
             .text_color(color)
     };
-    match (theme::place_tint(icon), icon.tint_layer()) {
-        (Some((line, fill)), Some(under)) => div()
-            .relative()
-            .size(size)
-            .flex_none()
-            .child(layer(under, fill.into()))
-            .child(layer(icon, line.into()))
-            .into_any_element(),
-        _ => svg()
-            .path(icon.path())
-            .size(size)
-            .flex_none()
-            .text_color(color)
-            .into_any_element(),
+    div()
+        .relative()
+        .size(size)
+        .flex_none()
+        .child(layer(under, fill))
+        .child(layer(icon, line))
+        .into_any_element()
+}
+
+/// The icon in one color: a plain line glyph.
+fn plain(icon: Icon, size: Pixels, color: Hsla) -> AnyElement {
+    svg()
+        .path(icon.path())
+        .size(size)
+        .flex_none()
+        .text_color(color)
+        .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_drive_root;
+    use std::path::Path;
+
+    /// A drive's color reaches its own root and nothing that lives on it: the favorites on C:
+    /// are not the drive, and used to take its color all the same.
+    #[test]
+    fn a_drive_root_is_the_root_alone() {
+        assert!(is_drive_root(Path::new("C:/")));
+        assert!(is_drive_root(Path::new("C:")));
+        assert!(is_drive_root(Path::new("D:/")));
+        assert!(!is_drive_root(Path::new("C:/Users")));
+        assert!(!is_drive_root(Path::new("C:/Users/me/Desktop")));
+        // A share is not a drive; `drive_key_of` has no key for it either.
+        assert!(!is_drive_root(Path::new("//server/share/folder")));
     }
 }

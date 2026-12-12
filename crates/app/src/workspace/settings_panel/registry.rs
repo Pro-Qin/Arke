@@ -640,7 +640,7 @@ pub(super) static ROWS: &[Row] = &[
         appearance::material_opacity,
     )
     .sub()
-    .words(&["transparency", "see-through", "blur"])
+    .words(&["transparency", "see-through", "blur", "opacity", "material"])
     .holds(plain!(material_opacity, |s| Cow::Owned(format!(
         "{}%",
         s.material_opacity.min(100)
@@ -651,7 +651,7 @@ pub(super) static ROWS: &[Row] = &[
         "settings.corner",
         appearance::corner,
     )
-    .words(&["rounded", "radius", "square"])
+    .words(&["corner", "corners", "rounded", "radius", "square"])
     .holds(plain!(corner, |s| label_of(
         &appearance::corner_options(s.corner),
         &s.corner
@@ -662,7 +662,7 @@ pub(super) static ROWS: &[Row] = &[
         "settings.icon_tint",
         appearance::icon_tint,
     )
-    .words(&["folder color", "icon color"])
+    .words(&["icon", "icons", "tint", "color", "colour", "folder color"])
     .holds(plain!(icon_tint, |s| label_of(
         &appearance::icon_tint_options(s.icon_tint),
         &s.icon_tint
@@ -674,7 +674,7 @@ pub(super) static ROWS: &[Row] = &[
         "settings.drive_colors",
         appearance::drive_colors,
     )
-    .words(&["drive", "volume", "disk", "letter"])
+    .words(&["drive", "drives", "volume", "disk", "letter", "icon"])
     .holds(Holds::Value(Value {
         differs: |s, d| s.drive_looks != d.drive_looks,
         copy: |to, from| to.drive_looks.clone_from(&from.drive_looks),
@@ -705,7 +705,14 @@ pub(super) static ROWS: &[Row] = &[
         "settings.motion_speed",
         appearance::motion_speed,
     )
-    .words(&["animation", "speed", "fast", "slow"])
+    .words(&[
+        "animation",
+        "animations",
+        "speed",
+        "fast",
+        "slow",
+        "duration",
+    ])
     .holds(plain!(motion_speed, |s| label_of(
         &appearance::motion_speed_options(s.motion_speed),
         &s.motion_speed
@@ -716,7 +723,7 @@ pub(super) static ROWS: &[Row] = &[
         "settings.motion_curve",
         appearance::motion_curve,
     )
-    .words(&["animation", "easing", "bezier"])
+    .words(&["animation", "curve", "easing", "bezier", "spring"])
     .holds(plain!(motion_curve, |s| label_of(
         &appearance::motion_curve_options(s.motion_curve),
         &s.motion_curve
@@ -942,7 +949,14 @@ pub(super) static ROWS: &[Row] = &[
         sorting::sort_scope,
     )
     .sub()
-    .words(&["layout", "grouping", "per folder"])
+    .words(&[
+        "layout",
+        "grouping",
+        "sort",
+        "sorting",
+        "per folder",
+        "folder",
+    ])
     .holds(plain!(sort_scope, |s| label_of(
         &sorting::sort_scope_options(),
         &s.sort_scope
